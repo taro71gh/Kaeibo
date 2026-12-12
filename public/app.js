@@ -109,7 +109,7 @@ function txRow(t, showDate) {
   return `<li data-tx="${t.id}">
     <span class="dot ${t.type}"></span>
     <div class="main"><div class="cat">${esc(catName(t.categoryId))}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
-    <span class="amt ${t.type}">${t.type === 'income' ? '+' : ''}${yen(t.amount)}</span>
+    <span class="amt ${t.type}">${t.type === 'income' ? '+' : '−'}${yen(t.amount)}</span>
   </li>`;
 }
 function fmtDate(s) {
@@ -270,6 +270,7 @@ function renderHistory() {
   $('#sum-income').textContent = yen(income);
   $('#sum-expense').textContent = yen(expense);
   $('#sum-balance').textContent = signedYen(income - expense);
+  $('#sum-balance').className = 'value ' + (income - expense < 0 ? 'minus' : income - expense > 0 ? 'plus' : '');
   renderGoalCard();
 
   if (!txs.length) { $('#history-list').innerHTML = '<p class="empty">この月の記録はありません</p>'; return; }
@@ -278,7 +279,7 @@ function renderHistory() {
   let html = '';
   for (const [date, list] of byDay) {
     const dayExpense = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-    html += `<div class="day-head"><span>${fmtDate(date)}</span><span>${dayExpense ? '支出 ' + yen(dayExpense) : ''}</span></div>
+    html += `<div class="day-head"><span>${fmtDate(date)}</span><span class="day-expense">${dayExpense ? '支出 ' + yen(dayExpense) : ''}</span></div>
       <ul class="tx-list card">${list.map((t) => txRow(t, false)).join('')}</ul>`;
   }
   $('#history-list').innerHTML = html;

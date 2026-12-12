@@ -10,6 +10,9 @@
   --expense: #f47230;  /* 支出：オレンジ */
   --grid: #ececea;
   --danger: #c73232;
+  /* 金額の文字色（収入=青・支出=赤。白地で読みやすい濃さ） */
+  --income-text: #1565c0;
+  --expense-text: #d1242f;
   --warn-bg: #fff4e0;
   --good: #1a7f37;
   /* 円グラフ用の分類色（並び順は隣同士が見分けやすいよう検証済み） */
@@ -30,6 +33,8 @@
     --expense: #e76624;
     --grid: #262626;
     --danger: #eb6263;
+    --income-text: #5aa3f0;
+    --expense-text: #ff6b6b;
     --warn-bg: #3a2c12;
     --good: #0aac23;
     --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23;
@@ -132,7 +137,10 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .tx-list .cat { font-size: 15px; }
 .tx-list .sub { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tx-list .amt { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.tx-list .amt.income { color: var(--income); }
+.tx-list .amt.income { color: var(--income-text); }
+.tx-list .amt.expense { color: var(--expense-text); }
+#sum-income, .value.plus { color: var(--income-text); }
+#sum-expense, .value.minus, .day-expense { color: var(--expense-text); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .dot.income { background: var(--income); }
 .dot.expense { background: var(--expense); }
