@@ -1,0 +1,512 @@
+// 家計簿アプリ（データはこの端末のブラウザ内 localStorage に保存）
+'use strict';
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
+const yen = (n) => '¥' + Number(n || 0).toLocaleString('ja-JP');
+const signedYen = (n) => (n < 0 ? '−' : '') + yen(Math.abs(n));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+
+// ================= データ =================
+const STORAGE_KEY = 'kakeibo.v1';
+const BACKUP_REMIND_DAYS = 7;
+
+function defaultData() {
+  const cats = [];
+  ['食費', '日用品', '住居費', '水道光熱費', '通信費', '交通費', '医療費', '娯楽', '衣服', '交際費', 'その他']
+    .forEach((name) => cats.push({ id: newId(), name, type: 'expense' }));
+  ['給与', '賞与', '副収入', 'その他'].forEach((name) => cats.push({ id: newId(), name, type: 'income' }));
+  return { version: 1, categories: cats, transactions: [], lastBackupAt: null, lastChangeAt: null };
+}
+
+function isValidData(d) {
+  return d && Array.isArray(d.categories) && Array.isArray(d.transactions)
+    && d.categories.every((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && (c.type === 'expense' || c.type === 'income'))
+    && d.transactions.every((t) => t && typeof t.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
+      && (t.type === 'expense' || t.type === 'income') && typeof t.categoryId === 'string'
+      && Number.isInteger(t.amount) && t.amount > 0);
+}
+
+function loadData() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (isValidData(d)) return d;
+  } catch { /* 初回または破損時は既定値 */ }
+  return defaultData();
+}
+
+let data = loadData();
+
+function saveData({ changed = true } = {}) {
+  if (changed) data.lastChangeAt = Date.now();
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (e) {
+    toast('保存に失敗しました。空き容量を確認してください');
+    throw e;
+  }
+  // ブラウザに勝手に消されにくくする（対応ブラウザのみ）
+  navigator.storage?.persist?.().catch(() => {});
+}
+// 初回起動時に既定カテゴリを保存しておく
+if (!localStorage.getItem(STORAGE_KEY)) saveData({ changed: false });
+
+const catById = (id) => data.categories.find((c) => c.id === id);
+const catName = (id) => catById(id)?.name ?? '(削除済み)';
+
+// ================= 状態 =================
+const state = {
+  view: 'input',
+  month: today().slice(0, 7),
+  year: new Date().getFullYear(),
+  selectedCat: { expense: null, income: null },
+  editingId: null,
+};
+
+// ================= 共通UI =================
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.add('hidden'), 2200);
+}
+
+function showView(view) {
+  state.view = view;
+  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
+  hideTip();
+  render();
+  window.scrollTo(0, 0);
+}
+$$('.tab').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+
+function render() {
+  if (state.view === 'input') renderInput();
+  if (state.view === 'history') renderHistory();
+  if (state.view === 'report') renderReport();
+  if (state.view === 'settings') renderSettings();
+}
+
+function txRow(t, showDate) {
+  const sub = [showDate ? fmtDate(t.date) : '', t.memo].filter(Boolean).join('　');
+  return `<li data-tx="${t.id}">
+    <span class="dot ${t.type}"></span>
+    <div class="main"><div class="cat">${esc(catName(t.categoryId))}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
+    <span class="amt ${t.type}">${t.type === 'income' ? '+' : ''}${yen(t.amount)}</span>
+  </li>`;
+}
+function fmtDate(s) {
+  const d = new Date(s + 'T00:00:00');
+  return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`;
+}
+// 一覧の行をタップ → 編集
+document.addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-tx]');
+  if (li) startEdit(li.dataset.tx);
+});
+
+// ================= 入力 =================
+const form = $('#tx-form');
+const amountInput = $('#amount');
+
+function currentType() { return form.type.value; }
+
+function renderChips() {
+  const type = currentType();
+  const cats = data.categories.filter((c) => c.type === type);
+  if (state.selectedCat[type] && !cats.some((c) => c.id === state.selectedCat[type])) state.selectedCat[type] = null;
+  $('#cat-chips').innerHTML = cats.map((c) => `
+    <button type="button" class="chip" role="radio" data-cat="${c.id}"
+      aria-checked="${c.id === state.selectedCat[type]}">${esc(c.name)}</button>`).join('');
+}
+$('#cat-chips').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cat]');
+  if (!b) return;
+  state.selectedCat[currentType()] = b.dataset.cat;
+  renderChips();
+});
+form.addEventListener('change', (e) => { if (e.target.name === 'type') renderChips(); });
+
+// 金額は数字だけ受け付け、3桁区切りで表示
+amountInput.addEventListener('input', () => {
+  const digits = amountInput.value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\D/g, '').replace(/^0+/, '').slice(0, 10);
+  amountInput.value = digits ? Number(digits).toLocaleString('ja-JP') : '';
+});
+const parseAmount = () => Number(amountInput.value.replace(/\D/g, ''));
+
+function renderInput() {
+  renderChips();
+  if (!form.date.value) form.date.value = today();
+  const editing = !!state.editingId;
+  $('#submit-btn').textContent = editing ? '更新' : '追加';
+  $('#edit-actions').classList.toggle('hidden', !editing);
+  $('#edit-label').classList.toggle('hidden', !editing);
+
+  const recent = [...data.transactions].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 5);
+  $('#recent-list').innerHTML = recent.length
+    ? recent.map((t) => txRow(t, true)).join('')
+    : '<li class="empty-row">まだ記録がありません</li>';
+
+  renderBackupBanner();
+}
+
+function resetForm({ keepDate = false } = {}) {
+  state.editingId = null;
+  amountInput.value = '';
+  form.memo.value = '';
+  if (!keepDate) form.date.value = today();
+  state.selectedCat[currentType()] = null;
+}
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const type = currentType();
+  const amount = parseAmount();
+  const categoryId = state.selectedCat[type];
+  const date = form.date.value;
+  if (!amount) { toast('金額を入力してください'); amountInput.focus(); return; }
+  if (!categoryId) { toast('カテゴリを選んでください'); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('日付を入力してください'); return; }
+  const memo = form.memo.value.trim().slice(0, 200);
+
+  if (state.editingId) {
+    const t = data.transactions.find((x) => x.id === state.editingId);
+    if (t) Object.assign(t, { type, amount, categoryId, date, memo, updatedAt: Date.now() });
+    saveData();
+    resetForm();
+    toast('更新しました');
+  } else {
+    data.transactions.push({ id: newId(), type, amount, categoryId, date, memo, createdAt: Date.now() });
+    saveData();
+    resetForm({ keepDate: true });
+    toast(`${catName(categoryId)} ${yen(amount)} を追加しました`);
+  }
+  amountInput.blur();
+  renderInput();
+});
+
+function startEdit(id) {
+  const t = data.transactions.find((x) => x.id === id);
+  if (!t) return;
+  state.editingId = id;
+  form.type.value = t.type;
+  state.selectedCat[t.type] = t.categoryId;
+  amountInput.value = t.amount.toLocaleString('ja-JP');
+  form.date.value = t.date;
+  form.memo.value = t.memo || '';
+  if (state.view !== 'input') showView('input'); else renderInput();
+  window.scrollTo(0, 0);
+}
+
+$('#cancel-edit').addEventListener('click', () => { resetForm(); renderInput(); });
+$('#delete-btn').addEventListener('click', () => {
+  const t = data.transactions.find((x) => x.id === state.editingId);
+  if (!t || !confirm(`${fmtDate(t.date)} ${catName(t.categoryId)} ${yen(t.amount)} を削除しますか？`)) return;
+  data.transactions = data.transactions.filter((x) => x.id !== t.id);
+  saveData();
+  resetForm();
+  toast('削除しました');
+  renderInput();
+});
+
+// ================= 履歴 =================
+function monthTx(month) {
+  return data.transactions.filter((t) => t.date.startsWith(month));
+}
+
+function renderMonthInputs() { $$('.month-input').forEach((i) => { i.value = state.month; }); }
+function setMonth(m) { state.month = m; render(); }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-month-shift]');
+  if (!b) return;
+  const [y, m] = state.month.split('-').map(Number);
+  const d = new Date(y, m - 1 + Number(b.dataset.monthShift), 1);
+  setMonth(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`);
+});
+$$('.month-input').forEach((i) => i.addEventListener('change', () => { if (i.value) setMonth(i.value); }));
+
+function renderHistory() {
+  renderMonthInputs();
+  const txs = monthTx(state.month).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
+  const income = txs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const expense = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  $('#sum-income').textContent = yen(income);
+  $('#sum-expense').textContent = yen(expense);
+  $('#sum-balance').textContent = signedYen(income - expense);
+
+  if (!txs.length) { $('#history-list').innerHTML = '<p class="empty">この月の記録はありません</p>'; return; }
+  const byDay = new Map();
+  for (const t of txs) { if (!byDay.has(t.date)) byDay.set(t.date, []); byDay.get(t.date).push(t); }
+  let html = '';
+  for (const [date, list] of byDay) {
+    const dayExpense = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    html += `<div class="day-head"><span>${fmtDate(date)}</span><span>${dayExpense ? '支出 ' + yen(dayExpense) : ''}</span></div>
+      <ul class="tx-list card">${list.map((t) => txRow(t, false)).join('')}</ul>`;
+  }
+  $('#history-list').innerHTML = html;
+}
+
+// ================= レポート =================
+function renderReport() {
+  renderMonthInputs();
+  renderCategoryChart();
+  renderYearChart();
+}
+
+function renderCategoryChart() {
+  const totals = new Map();
+  for (const t of monthTx(state.month)) {
+    if (t.type !== 'expense') continue;
+    const name = catName(t.categoryId);
+    totals.set(name, (totals.get(name) || 0) + t.amount);
+  }
+  const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+  const sum = rows.reduce((s, r) => s + r[1], 0);
+  const max = rows[0]?.[1] || 1;
+  $('#cat-chart').innerHTML = rows.length === 0
+    ? '<p class="empty">この月の支出はありません</p>'
+    : rows.map(([name, v]) => `
+      <div class="bar-row">
+        <span class="name">${esc(name)}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${(v / max) * 100}%"></div></div>
+        <span class="val">${yen(v)}<span class="pct">${((v / sum) * 100).toFixed(1)}%</span></span>
+      </div>`).join('') + `<div class="bar-row"><strong class="name">合計</strong><span></span><strong class="val">${yen(sum)}</strong></div>`;
+}
+
+const tooltip = $('#tooltip');
+function showTip(html, x0, y0) {
+  tooltip.innerHTML = html;
+  tooltip.classList.remove('hidden');
+  const r = tooltip.getBoundingClientRect();
+  let x = x0 - r.width / 2, y = y0 - r.height - 16;
+  x = Math.max(8, Math.min(x, innerWidth - r.width - 8));
+  if (y < 8) y = y0 + 16;
+  tooltip.style.left = x + 'px';
+  tooltip.style.top = y + 'px';
+}
+function hideTip() {
+  tooltip.classList.add('hidden');
+  $$('.year-chart .hit.on').forEach((h) => h.classList.remove('on'));
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.year-chart')) hideTip(); });
+addEventListener('scroll', hideTip, { passive: true });
+
+function renderYearChart() {
+  $('#year-label').textContent = state.year + '年';
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const key = `${state.year}-${pad(i + 1)}`;
+    const txs = monthTx(key);
+    return {
+      label: i + 1 + '月',
+      income: txs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0),
+      expense: txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
+    };
+  });
+
+  $('#year-table tbody').innerHTML = months.map((mo) => `
+    <tr><td>${mo.label}</td><td class="num">${yen(mo.income)}</td><td class="num">${yen(mo.expense)}</td>
+    <td class="num">${signedYen(mo.income - mo.expense)}</td></tr>`).join('');
+
+  const W = 360, H = 200, L = 40, R = 4, T = 8, B = 22;
+  const pw = W - L - R, ph = H - T - B;
+  const rawMax = Math.max(1, ...months.flatMap((mo) => [mo.income, mo.expense]));
+  const step = niceStep(rawMax / 4);
+  const yMax = Math.ceil(rawMax / step) * step;
+  const yPos = (v) => T + ph - (v / yMax) * ph;
+  const slot = pw / 12;
+  const bw = Math.min(10, slot * 0.36);
+  const gap = 1.5;
+
+  const bar = (x, w, v, cls) => {
+    if (!v) return '';
+    const y = yPos(v), h = T + ph - y, r = Math.min(3, h, w / 2);
+    // 上端のみ角丸（ベースライン側は直角）
+    return `<path class="${cls}" d="M${x},${T + ph} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${T + ph} Z"/>`;
+  };
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${state.year}年 月別の収入と支出"><g class="grid axis">`;
+  for (let v = 0; v <= yMax; v += step) {
+    svg += `<line x1="${L}" x2="${W - R}" y1="${yPos(v)}" y2="${yPos(v)}"/>`;
+    svg += `<text x="${L - 5}" y="${yPos(v) + 4}" text-anchor="end">${shortYen(v)}</text>`;
+  }
+  svg += '</g><g class="axis">';
+  months.forEach((mo, i) => {
+    svg += `<text x="${L + slot * i + slot / 2}" y="${H - 6}" text-anchor="middle">${i + 1}</text>`;
+  });
+  svg += '</g>';
+  months.forEach((mo, i) => {
+    const cx = L + slot * i + slot / 2;
+    svg += `<rect class="hit" data-i="${i}" x="${L + slot * i}" y="${T}" width="${slot}" height="${ph}"/>`;
+    svg += bar(cx - gap / 2 - bw, bw, mo.income, 'b-income');
+    svg += bar(cx + gap / 2, bw, mo.expense, 'b-expense');
+  });
+  svg += '</svg>';
+
+  const el = $('#year-chart');
+  el.innerHTML = svg;
+  const svgEl = el.querySelector('svg');
+  // タップ・ホバーした位置の月を表示（棒の上でも反応するよう座標から月を求める）
+  const pick = (ev) => {
+    const r = svgEl.getBoundingClientRect();
+    const x = ((ev.clientX - r.left) / r.width) * W;
+    const i = Math.floor((x - L) / slot);
+    if (i < 0 || i > 11) { hideTip(); return; }
+    const mo = months[i];
+    $$('.year-chart .hit').forEach((h) => h.classList.toggle('on', Number(h.dataset.i) === i));
+    const cx = r.left + ((L + slot * i + slot / 2) / W) * r.width;
+    showTip(`<div class="t-title">${state.year}年${mo.label}</div>
+      <div class="t-row"><span><i class="swatch income"></i>収入</span><span>${yen(mo.income)}</span></div>
+      <div class="t-row"><span><i class="swatch expense"></i>支出</span><span>${yen(mo.expense)}</span></div>
+      <div class="t-row"><span>収支</span><span>${signedYen(mo.income - mo.expense)}</span></div>`, cx, r.top + (T / H) * r.height);
+  };
+  svgEl.addEventListener('pointerdown', pick);
+  svgEl.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse') pick(ev); });
+  svgEl.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') hideTip(); });
+}
+
+function niceStep(x) {
+  const p = Math.pow(10, Math.floor(Math.log10(x)));
+  const n = x / p;
+  return Math.max(1, (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p);
+}
+function shortYen(v) {
+  return v >= 10000 ? (v / 10000).toLocaleString('ja-JP') + '万' : v.toLocaleString('ja-JP');
+}
+$('#prev-year').addEventListener('click', () => { state.year--; hideTip(); renderYearChart(); });
+$('#next-year').addEventListener('click', () => { state.year++; hideTip(); renderYearChart(); });
+
+// ================= 設定 =================
+function renderSettings() {
+  $('#last-backup').textContent = data.lastBackupAt ? new Date(data.lastBackupAt).toLocaleString('ja-JP') : '未実施';
+  for (const type of ['expense', 'income']) {
+    $(`#cat-list-${type}`).innerHTML = data.categories.filter((c) => c.type === type).map((c) => {
+      const used = data.transactions.filter((t) => t.categoryId === c.id).length;
+      return `<li><span>${esc(c.name)}<span class="count">${used ? used + '件' : ''}</span></span>
+        <button type="button" class="small danger" data-del-cat="${c.id}" ${used ? 'disabled' : ''}>削除</button></li>`;
+    }).join('');
+  }
+  $('#storage-info').textContent = `記録 ${data.transactions.length} 件`;
+}
+
+$('#cat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const name = f.name.value.trim();
+  const type = f.type.value;
+  if (!name) return;
+  if (data.categories.some((c) => c.type === type && c.name === name)) { toast('同じ名前のカテゴリがあります'); return; }
+  data.categories.push({ id: newId(), name, type });
+  saveData();
+  f.name.value = '';
+  renderSettings();
+});
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-del-cat]');
+  if (!b) return;
+  const c = catById(b.dataset.delCat);
+  if (!c) return;
+  if (data.transactions.some((t) => t.categoryId === c.id)) { toast('使用中のカテゴリは削除できません'); return; }
+  if (!confirm(`カテゴリ「${c.name}」を削除しますか？`)) return;
+  data.categories = data.categories.filter((x) => x.id !== c.id);
+  saveData();
+  renderSettings();
+});
+
+// ---- バックアップ ----
+async function shareOrDownload(content, filename, mime) {
+  const file = new File([content], filename, { type: mime });
+  // スマホでは共有メニューから iCloud Drive / Googleドライブ / LINE などに保存できる
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: filename });
+      return true;
+    } catch (e) {
+      if (e.name === 'AbortError') return false;
+      // 共有に失敗したらダウンロードにフォールバック
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
+}
+
+async function backup() {
+  const payload = {
+    app: 'kakeibo', version: 1, exportedAt: new Date().toISOString(),
+    categories: data.categories, transactions: data.transactions,
+  };
+  const ok = await shareOrDownload(JSON.stringify(payload), `kakeibo-backup-${today()}.json`, 'application/json');
+  if (!ok) return;
+  data.lastBackupAt = Date.now();
+  saveData({ changed: false });
+  toast('バックアップを保存しました');
+  render();
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-action="backup"]')) backup(); });
+
+function renderBackupBanner() {
+  const banner = $('#backup-banner');
+  const hasUnsaved = data.transactions.length > 0 && (!data.lastBackupAt || (data.lastChangeAt || 0) > data.lastBackupAt);
+  const days = data.lastBackupAt ? Math.floor((Date.now() - data.lastBackupAt) / 86400000) : null;
+  const show = hasUnsaved && (days === null ? data.transactions.length >= 5 : days >= BACKUP_REMIND_DAYS);
+  banner.classList.toggle('hidden', !show);
+  if (show) $('#backup-banner-text').textContent = days === null ? 'まだバックアップしていません' : `最後のバックアップから${days}日経っています`;
+}
+
+$('#restore-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let d;
+  try { d = JSON.parse(await file.text()); } catch { toast('ファイルを読み込めませんでした'); return; }
+  if (d?.app !== 'kakeibo' || !isValidData(d)) { toast('家計簿のバックアップファイルではありません'); return; }
+  const when = d.exportedAt ? new Date(d.exportedAt).toLocaleString('ja-JP') : '不明';
+  if (!confirm(`バックアップ（${when}・${d.transactions.length}件）で、今のデータ（${data.transactions.length}件）を置き換えます。よろしいですか？`)) return;
+  data = { version: 1, categories: d.categories, transactions: d.transactions, lastBackupAt: Date.now(), lastChangeAt: Date.now() - 1 };
+  saveData({ changed: false });
+  resetForm();
+  toast('復元しました');
+  render();
+});
+
+$('#export-csv').addEventListener('click', () => {
+  const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const rows = [...data.transactions].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
+  const lines = ['日付,種別,カテゴリ,金額,メモ', ...rows.map((t) =>
+    [t.date, t.type === 'income' ? '収入' : '支出', catName(t.categoryId), t.amount, t.memo].map(cell).join(','))];
+  // BOM付きでExcelでも文字化けしない
+  shareOrDownload('﻿' + lines.join('\r\n'), `kakeibo-${today()}.csv`, 'text/csv');
+});
+
+// ================= 起動 =================
+// 別タブで変更されたら読み直す
+addEventListener('storage', (e) => { if (e.key === STORAGE_KEY) { data = loadData(); render(); } });
+// 日付をまたいでアプリを開き直したとき、入力日を今日に戻す
+let shownDay = today();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || today() === shownDay) return;
+  shownDay = today();
+  if (!state.editingId) form.date.value = shownDay;
+  render();
+});
+
+form.date.value = today();
+render();
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

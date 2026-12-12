@@ -1,0 +1,212 @@
+:root {
+  color-scheme: light;
+  --bg: #f5f5f4;
+  --surface: #ffffff;
+  --border: #e2e2e0;
+  --text: #191919;
+  --text-2: #666666;
+  --accent: #257de0;
+  --income: #257de0;   /* 収入：青 */
+  --expense: #f47230;  /* 支出：オレンジ */
+  --grid: #ececea;
+  --danger: #c73232;
+  --warn-bg: #fff4e0;
+  --tabbar-h: 60px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111111;
+    --surface: #1c1c1c;
+    --border: #2e2e2e;
+    --text: #efefef;
+    --text-2: #9c9c9c;
+    --accent: #338ced;
+    --income: #338ced;
+    --expense: #e76624;
+    --grid: #262626;
+    --danger: #eb6263;
+    --warn-bg: #3a2c12;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+}
+main {
+  max-width: 640px; margin: 0 auto;
+  padding: calc(12px + env(safe-area-inset-top)) 12px calc(var(--tabbar-h) + 24px + env(safe-area-inset-bottom));
+}
+h2 { font-size: 16px; margin: 0 0 12px; }
+h3 { font-size: 13px; margin: 16px 0 4px; color: var(--text-2); font-weight: 500; }
+.section-title { font-size: 14px; color: var(--text-2); font-weight: 500; margin: 20px 4px 8px; }
+
+/* iOSで入力時に拡大されないよう16px以上 */
+button, .button, input, select {
+  font: inherit; font-size: 16px; color: var(--text);
+  border: 1px solid var(--border); background: var(--surface); border-radius: 10px;
+}
+button, .button {
+  padding: 10px 16px; cursor: pointer; text-align: center; display: inline-block; text-decoration: none;
+}
+button:active, .button:active { opacity: .7; }
+button.small { padding: 4px 10px; font-size: 14px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.danger { color: var(--danger); }
+.block { display: block; width: 100%; }
+input, select { padding: 10px 12px; width: 100%; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.view { display: none; }
+.view.active { display: block; }
+.hidden { display: none !important; }
+.muted { color: var(--text-2); font-size: 14px; }
+.center { text-align: center; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 16px; margin-bottom: 12px;
+}
+.card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+.card-head h2 { margin: 0; }
+.stack { display: grid; gap: 10px; }
+
+/* ---- 入力フォーム ---- */
+.form-head { display: flex; justify-content: space-between; align-items: center; }
+.edit-label { font-size: 13px; color: var(--accent); font-weight: 600; }
+.type-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.type-toggle label { position: relative; }
+.type-toggle input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; pointer-events: none; }
+.type-toggle span { display: block; padding: 8px 22px; cursor: pointer; }
+.type-toggle input[value="expense"]:checked + span { background: var(--expense); color: #fff; font-weight: 600; }
+.type-toggle input[value="income"]:checked + span { background: var(--income); color: #fff; font-weight: 600; }
+
+.amount-wrap {
+  display: flex; align-items: baseline; gap: 6px; margin: 16px 0 12px;
+  border-bottom: 2px solid var(--border); padding: 0 4px 4px;
+}
+.amount-wrap:focus-within { border-color: var(--accent); }
+.amount-wrap .yen { font-size: 24px; color: var(--text-2); }
+#amount {
+  border: none; background: none; padding: 0; outline: none;
+  font-size: 36px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right;
+}
+
+.chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+.chip {
+  padding: 10px 2px; font-size: 14px; border-radius: 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chip[aria-checked="true"] { background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 600; }
+
+.row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 14px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); min-width: 0; }
+.field input { min-width: 0; max-width: 100%; }
+.edit-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+
+.banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--warn-bg); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px;
+}
+
+/* ---- 記録リスト ---- */
+.tx-list { list-style: none; margin: 0 0 12px; padding: 0 16px; }
+.tx-list li {
+  display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.tx-list li:last-child { border-bottom: none; }
+.tx-list li.empty-row { cursor: default; color: var(--text-2); justify-content: center; font-size: 14px; }
+.tx-list .main { flex: 1; min-width: 0; }
+.tx-list .cat { font-size: 15px; }
+.tx-list .sub { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx-list .amt { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.tx-list .amt.income { color: var(--income); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.income { background: var(--income); }
+.dot.expense { background: var(--expense); }
+.day-head {
+  display: flex; justify-content: space-between; font-size: 13px; color: var(--text-2);
+  margin: 14px 6px 6px; font-variant-numeric: tabular-nums;
+}
+.empty { color: var(--text-2); text-align: center; padding: 24px 0; margin: 0; font-size: 14px; }
+
+/* ---- 月切替・集計 ---- */
+.month-nav { display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 12px; }
+.month-nav .month-input { width: auto; text-align: center; }
+.month-nav button { padding: 8px 14px; }
+.year-nav { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 4px; }
+.stat {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 10px 12px; display: flex; flex-direction: column; min-width: 0;
+}
+.stat .label { font-size: 12px; color: var(--text-2); }
+.stat .value { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- レポート ---- */
+.bar-row { display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: 10px; padding: 6px 0; }
+.bar-row .name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-track { height: 14px; }
+.bar-fill { height: 100%; background: var(--expense); border-radius: 0 4px 4px 0; min-width: 2px; }
+.bar-row .val { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar-row .pct { color: var(--text-2); font-size: 12px; display: block; }
+
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.swatch.income { background: var(--income); }
+.swatch.expense { background: var(--expense); }
+.year-chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.year-chart .grid line { stroke: var(--grid); }
+.year-chart .axis text { fill: var(--text-2); font-size: 11px; }
+.year-chart .b-income { fill: var(--income); }
+.year-chart .b-expense { fill: var(--expense); }
+.year-chart .hit { fill: transparent; }
+.year-chart .hit.on { fill: var(--text); fill-opacity: 0.06; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--text-2); font-size: 14px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; margin-top: 8px; }
+th, td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: left; }
+th { font-size: 12px; color: var(--text-2); font-weight: 500; }
+.num { text-align: right; }
+
+.tooltip {
+  position: fixed; pointer-events: none; z-index: 50;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 13px; min-width: 150px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.18); font-variant-numeric: tabular-nums;
+}
+.tooltip .t-title { font-weight: 600; margin-bottom: 4px; }
+.tooltip .t-row { display: flex; justify-content: space-between; gap: 16px; }
+
+/* ---- 設定 ---- */
+.inline { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; }
+.inline select { width: auto; }
+.cat-list { list-style: none; padding: 0; margin: 0; }
+.cat-list li { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.cat-list .count { color: var(--text-2); font-size: 12px; margin-left: 8px; }
+
+/* ---- タブバー ---- */
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  background: var(--surface); border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tab {
+  border: none; border-radius: 0; background: none; color: var(--text-2);
+  height: var(--tabbar-h); font-size: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.tab .ico { font-size: 20px; line-height: 1; }
+.tab.active { color: var(--accent); font-weight: 600; }
+
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 60;
+  bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom));
+  background: var(--text); color: var(--surface); padding: 10px 18px; border-radius: 10px; font-size: 14px;
+  max-width: 90vw;
+}

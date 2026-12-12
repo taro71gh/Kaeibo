@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#257de0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="家計簿">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>家計簿</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <!-- 入力 -->
+    <section id="view-input" class="view active">
+      <div id="backup-banner" class="banner hidden">
+        <span id="backup-banner-text"></span>
+        <button type="button" class="small" data-action="backup">今すぐ保存</button>
+      </div>
+
+      <form id="tx-form" class="card" autocomplete="off">
+        <div class="form-head">
+          <div class="type-toggle" role="radiogroup" aria-label="種別">
+            <label><input type="radio" name="type" value="expense" checked><span>支出</span></label>
+            <label><input type="radio" name="type" value="income"><span>収入</span></label>
+          </div>
+          <span id="edit-label" class="edit-label hidden">編集中</span>
+        </div>
+
+        <label class="amount-wrap">
+          <span class="yen">¥</span>
+          <input id="amount" name="amount" inputmode="numeric" placeholder="0" aria-label="金額" enterkeyhint="done">
+        </label>
+
+        <div id="cat-chips" class="chips" role="radiogroup" aria-label="カテゴリ"></div>
+
+        <div class="row2">
+          <label class="field">日付<input type="date" name="date" required></label>
+          <label class="field">メモ<input type="text" name="memo" maxlength="200" placeholder="任意"></label>
+        </div>
+
+        <button type="submit" id="submit-btn" class="primary block">追加</button>
+        <div id="edit-actions" class="edit-actions hidden">
+          <button type="button" id="delete-btn" class="danger">削除</button>
+          <button type="button" id="cancel-edit">やめる</button>
+        </div>
+      </form>
+
+      <h2 class="section-title">最近の記録</h2>
+      <ul id="recent-list" class="tx-list card"></ul>
+    </section>
+
+    <!-- 履歴 -->
+    <section id="view-history" class="view">
+      <div class="month-nav">
+        <button type="button" data-month-shift="-1" aria-label="前の月">◀</button>
+        <input type="month" class="month-input">
+        <button type="button" data-month-shift="1" aria-label="次の月">▶</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><span class="label">収入</span><span id="sum-income" class="value"></span></div>
+        <div class="stat"><span class="label">支出</span><span id="sum-expense" class="value"></span></div>
+        <div class="stat"><span class="label">収支</span><span id="sum-balance" class="value"></span></div>
+      </div>
+      <div id="history-list"></div>
+    </section>
+
+    <!-- レポート -->
+    <section id="view-report" class="view">
+      <div class="month-nav">
+        <button type="button" data-month-shift="-1" aria-label="前の月">◀</button>
+        <input type="month" class="month-input">
+        <button type="button" data-month-shift="1" aria-label="次の月">▶</button>
+      </div>
+      <div class="card">
+        <h2>カテゴリ別の支出</h2>
+        <div id="cat-chart"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>月別の収入と支出</h2>
+          <div class="year-nav">
+            <button type="button" id="prev-year" class="small" aria-label="前の年">◀</button>
+            <span id="year-label"></span>
+            <button type="button" id="next-year" class="small" aria-label="次の年">▶</button>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="swatch income"></i>収入</span>
+          <span><i class="swatch expense"></i>支出</span>
+        </div>
+        <div id="year-chart" class="year-chart"></div>
+        <details>
+          <summary>表で見る</summary>
+          <table id="year-table">
+            <thead><tr><th>月</th><th class="num">収入</th><th class="num">支出</th><th class="num">収支</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </details>
+      </div>
+    </section>
+
+    <!-- 設定 -->
+    <section id="view-settings" class="view">
+      <div class="card">
+        <h2>バックアップ</h2>
+        <p class="muted">データはこのスマホのブラウザの中にだけ保存されています。機種変更やブラウザのデータ消去に備えて、定期的に保存してください。</p>
+        <p>最終バックアップ：<strong id="last-backup"></strong></p>
+        <div class="stack">
+          <button type="button" class="primary block" data-action="backup">バックアップを保存</button>
+          <label class="button block">バックアップから復元<input type="file" id="restore-file" accept=".json,application/json" hidden></label>
+          <button type="button" class="block" id="export-csv">CSVで書き出し（Excel用）</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>カテゴリ</h2>
+        <form id="cat-form" class="inline">
+          <select name="type" aria-label="種別">
+            <option value="expense">支出</option>
+            <option value="income">収入</option>
+          </select>
+          <input type="text" name="name" placeholder="新しいカテゴリ名" required maxlength="20">
+          <button type="submit" class="primary">追加</button>
+        </form>
+        <h3>支出</h3><ul id="cat-list-expense" class="cat-list"></ul>
+        <h3>収入</h3><ul id="cat-list-income" class="cat-list"></ul>
+      </div>
+
+      <p class="muted center" id="storage-info"></p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button type="button" class="tab active" data-view="input"><span class="ico">＋</span>入力</button>
+    <button type="button" class="tab" data-view="history"><span class="ico">≡</span>履歴</button>
+    <button type="button" class="tab" data-view="report"><span class="ico">▥</span>レポート</button>
+    <button type="button" class="tab" data-view="settings"><span class="ico">⚙</span>設定</button>
+  </nav>
+
+  <div id="tooltip" class="tooltip hidden" role="status"></div>
+  <div id="toast" class="toast hidden" role="alert"></div>
+  <script src="app.js"></script>
+</body>
+</html>
