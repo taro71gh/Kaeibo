@@ -291,6 +291,25 @@ function renderReport() {
   renderYearChart();
 }
 
+// グラフの種類（端末ごとの表示設定。家計簿データとは別に保存）
+const PREF_KEY = 'kakeibo.prefs';
+const prefs = (() => {
+  const def = { catChart: 'bar', yearChart: 'bar' };
+  try { return { ...def, ...JSON.parse(localStorage.getItem(PREF_KEY)) }; } catch { return def; }
+})();
+function setPref(key, value) {
+  prefs[key] = value;
+  try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* 保存できなくても表示は切り替える */ }
+}
+$('#cat-chart-type').value = prefs.catChart;
+$('#year-chart-type').value = prefs.yearChart;
+$('#cat-chart-type').addEventListener('change', (e) => { setPref('catChart', e.target.value); hideTip(); renderCategoryChart(); });
+$('#year-chart-type').addEventListener('change', (e) => { setPref('yearChart', e.target.value); hideTip(); renderYearChart(); });
+
+// これを超える分は「その他の項目」にまとめる。
+// 円は最後の色が最初の色と隣り合うため、色覚の違いがあっても見分けられる6色まで（検証済み）
+const PIE_MAX_SLICES = 6;
+
 function renderCategoryChart() {
   const totals = new Map();
   for (const t of monthTx(state.month)) {
@@ -300,15 +319,69 @@ function renderCategoryChart() {
   }
   const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
   const sum = rows.reduce((s, r) => s + r[1], 0);
-  const max = rows[0]?.[1] || 1;
-  $('#cat-chart').innerHTML = rows.length === 0
-    ? '<p class="empty">この月の支出はありません</p>'
-    : rows.map(([name, v]) => `
+  const el = $('#cat-chart');
+  if (!rows.length) { el.innerHTML = '<p class="empty">この月の支出はありません</p>'; return; }
+  if (prefs.catChart === 'pie') { renderPie(el, rows, sum); return; }
+  const max = rows[0][1];
+  el.innerHTML = rows.map(([name, v]) => `
       <div class="bar-row">
         <span class="name">${esc(name)}</span>
         <div class="bar-track"><div class="bar-fill" style="width:${(v / max) * 100}%"></div></div>
         <span class="val">${yen(v)}<span class="pct">${((v / sum) * 100).toFixed(1)}%</span></span>
       </div>`).join('') + `<div class="bar-row"><strong class="name">合計</strong><span></span><strong class="val">${yen(sum)}</strong></div>`;
+}
+
+function renderPie(el, rows, sum) {
+  let slices = rows.slice(0, PIE_MAX_SLICES).map(([name, v], i) => ({ name, v, cls: `c${i + 1}` }));
+  if (rows.length > PIE_MAX_SLICES) {
+    const rest = rows.slice(PIE_MAX_SLICES);
+    slices.push({ name: `その他の項目（${rest.length}件）`, v: rest.reduce((s, r) => s + r[1], 0), cls: 'c-other', detail: rest });
+  }
+  const S = 240, C = S / 2, RO = 110, RI = 68;
+  const pt = (r, a) => `${(C + r * Math.cos(a)).toFixed(2)},${(C + r * Math.sin(a)).toFixed(2)}`;
+  const arc = (a0, a1) => {
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    return `M${pt(RO, a0)} A${RO},${RO} 0 ${large} 1 ${pt(RO, a1)} L${pt(RI, a1)} A${RI},${RI} 0 ${large} 0 ${pt(RI, a0)} Z`;
+  };
+  let a = -Math.PI / 2;
+  const paths = slices.map((s, i) => {
+    const a1 = a + (s.v / sum) * Math.PI * 2;
+    // 1項目だけ（100%）のときは円を2つの半円で描く
+    const d = slices.length === 1 ? arc(a, a + Math.PI) + ' ' + arc(a + Math.PI, a + Math.PI * 2 - 1e-6) : arc(a, a1);
+    a = a1;
+    return `<path class="slice ${s.cls}${slices.length === 1 ? ' single' : ''}" data-i="${i}" d="${d}"/>`;
+  }).join('');
+
+  el.innerHTML = `<div class="pie-wrap chart">
+      <svg viewBox="0 0 ${S} ${S}" role="img" aria-label="カテゴリ別の支出の円グラフ">${paths}
+        <text class="pie-center-label" x="${C}" y="${C - 8}" text-anchor="middle">合計</text>
+        <text class="pie-center-value" x="${C}" y="${C + 16}" text-anchor="middle">${yen(sum)}</text>
+      </svg>
+    </div>
+    <ul class="pie-legend">${slices.map((s, i) => `
+      <li data-i="${i}"><i class="swatch ${s.cls}"></i><span class="name">${esc(s.name)}</span>
+        <span class="val">${yen(s.v)}</span><span class="pct">${((s.v / sum) * 100).toFixed(1)}%</span></li>`).join('')}
+    </ul>`;
+
+  const svgEl = el.querySelector('svg');
+  const select = (i, ev) => {
+    el.querySelectorAll('.slice').forEach((p) => p.classList.toggle('dim', Number(p.dataset.i) !== i));
+    el.querySelectorAll('.pie-legend li').forEach((li) => li.classList.toggle('on', Number(li.dataset.i) === i));
+    const s = slices[i];
+    const detail = s.detail ? s.detail.map(([n, v]) => `<div class="t-row"><span>${esc(n)}</span><span>${yen(v)}</span></div>`).join('') : '';
+    showTip(`<div class="t-title"><i class="swatch ${s.cls}"></i>${esc(s.name)}</div>
+      <div class="t-row"><span>${yen(s.v)}</span><span>${((s.v / sum) * 100).toFixed(1)}%</span></div>${detail}`, ev.clientX, ev.clientY);
+  };
+  svgEl.addEventListener('pointerdown', (ev) => {
+    const p = ev.target.closest('.slice');
+    if (p) select(Number(p.dataset.i), ev); else hideTip();
+  });
+  svgEl.addEventListener('pointermove', (ev) => {
+    if (ev.pointerType !== 'mouse') return;
+    const p = ev.target.closest('.slice');
+    if (p) select(Number(p.dataset.i), ev); else hideTip();
+  });
+  svgEl.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') hideTip(); });
 }
 
 const tooltip = $('#tooltip');
@@ -325,8 +398,10 @@ function showTip(html, x0, y0) {
 function hideTip() {
   tooltip.classList.add('hidden');
   $$('.year-chart .hit.on').forEach((h) => h.classList.remove('on'));
+  $$('.slice.dim').forEach((p) => p.classList.remove('dim'));
+  $$('.pie-legend li.on').forEach((li) => li.classList.remove('on'));
 }
-document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.year-chart')) hideTip(); });
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.chart')) hideTip(); });
 addEventListener('scroll', hideTip, { passive: true });
 
 function renderYearChart() {
@@ -373,11 +448,26 @@ function renderYearChart() {
   });
   svg += '</g>';
   months.forEach((mo, i) => {
-    const cx = L + slot * i + slot / 2;
     svg += `<rect class="hit" data-i="${i}" x="${L + slot * i}" y="${T}" width="${slot}" height="${ph}"/>`;
-    svg += bar(cx - gap / 2 - bw, bw, mo.income, 'b-income');
-    svg += bar(cx + gap / 2, bw, mo.expense, 'b-expense');
   });
+  if (prefs.yearChart === 'line') {
+    // 未来の月は線を引かない（0円に落ちて見えるのを防ぐ）
+    const now = new Date();
+    const last = state.year < now.getFullYear() ? 11 : state.year === now.getFullYear() ? now.getMonth() : -1;
+    const xs = (i) => L + slot * i + slot / 2;
+    for (const [key, cls] of [['income', 'l-income'], ['expense', 'l-expense']]) {
+      if (last < 0) break;
+      const pts = months.slice(0, last + 1).map((mo, i) => `${xs(i).toFixed(1)},${yPos(mo[key]).toFixed(1)}`);
+      svg += `<polyline class="line ${cls}" points="${pts.join(' ')}"/>`;
+      svg += months.slice(0, last + 1).map((mo, i) => `<circle class="dot-mark ${cls}" cx="${xs(i).toFixed(1)}" cy="${yPos(mo[key]).toFixed(1)}" r="3.5"/>`).join('');
+    }
+  } else {
+    months.forEach((mo, i) => {
+      const cx = L + slot * i + slot / 2;
+      svg += bar(cx - gap / 2 - bw, bw, mo.income, 'b-income');
+      svg += bar(cx + gap / 2, bw, mo.expense, 'b-expense');
+    });
+  }
   svg += '</svg>';
 
   const el = $('#year-chart');

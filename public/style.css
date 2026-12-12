@@ -12,6 +12,9 @@
   --danger: #c73232;
   --warn-bg: #fff4e0;
   --good: #1a7f37;
+  /* 円グラフ用の分類色（並び順は隣同士が見分けやすいよう検証済み） */
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17;
+  --c-other: #a3a3a3;
   --tabbar-h: 60px;
 }
 @media (prefers-color-scheme: dark) {
@@ -29,6 +32,8 @@
     --danger: #eb6263;
     --warn-bg: #3a2c12;
     --good: #0aac23;
+    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23;
+    --c-other: #6b6b6b;
   }
 }
 
@@ -193,6 +198,45 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .bar-fill { height: 100%; background: var(--expense); border-radius: 0 4px 4px 0; min-width: 2px; }
 .bar-row .val { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar-row .pct { color: var(--text-2); font-size: 12px; display: block; }
+
+select.chart-type { width: auto; padding: 5px 8px; font-size: 14px; }
+.legend-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.legend-row .legend { margin-bottom: 0; }
+
+/* 円グラフ */
+.pie-wrap { max-width: 240px; margin: 4px auto 12px; }
+.pie-wrap svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.slice { stroke: var(--surface); stroke-width: 2; stroke-linejoin: round; transition: opacity .15s; }
+.slice.dim { opacity: .3; }
+.slice.single { stroke: none; }
+.slice.c1, .swatch.c1 { fill: var(--c1); background: var(--c1); }
+.slice.c2, .swatch.c2 { fill: var(--c2); background: var(--c2); }
+.slice.c3, .swatch.c3 { fill: var(--c3); background: var(--c3); }
+.slice.c4, .swatch.c4 { fill: var(--c4); background: var(--c4); }
+.slice.c5, .swatch.c5 { fill: var(--c5); background: var(--c5); }
+.slice.c6, .swatch.c6 { fill: var(--c6); background: var(--c6); }
+.slice.c-other, .swatch.c-other { fill: var(--c-other); background: var(--c-other); }
+.pie-center-label { fill: var(--text-2); font-size: 13px; }
+.pie-center-value { fill: var(--text); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pie-legend { list-style: none; margin: 0; padding: 0; }
+.pie-legend li {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 52px; align-items: center; gap: 6px;
+  padding: 7px 4px; border-bottom: 1px solid var(--border); font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.pie-legend li:last-child { border-bottom: none; }
+.pie-legend li.on { background: var(--bg); border-radius: 6px; }
+.pie-legend .swatch { margin: 0; }
+.pie-legend .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pie-legend .pct { color: var(--text-2); text-align: right; font-size: 13px; }
+.tooltip .t-title .swatch { margin-right: 6px; }
+
+/* 折れ線 */
+.year-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.year-chart .line.l-income { stroke: var(--income); }
+.year-chart .line.l-expense { stroke: var(--expense); }
+.year-chart .dot-mark { stroke: var(--surface); stroke-width: 1.5; }
+.year-chart .dot-mark.l-income { fill: var(--income); }
+.year-chart .dot-mark.l-expense { fill: var(--expense); }
 
 .legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
