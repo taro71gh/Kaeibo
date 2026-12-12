@@ -68,6 +68,12 @@ if (!localStorage.getItem(STORAGE_KEY)) saveData({ changed: false });
 const catById = (id) => data.categories.find((c) => c.id === id);
 const catName = (id) => catById(id)?.name ?? '(削除済み)';
 
+// 「その他」カテゴリはどこに並べるときも常に最後
+const OTHER_NAME = 'その他';
+const isOther = (name) => name === OTHER_NAME;
+const otherLast = (list, nameOf) => [...list.filter((x) => !isOther(nameOf(x))), ...list.filter((x) => isOther(nameOf(x)))];
+const catsOf = (type) => otherLast(data.categories.filter((c) => c.type === type), (c) => c.name);
+
 // ================= 状態 =================
 const state = {
   view: 'input',
@@ -130,7 +136,7 @@ function currentType() { return form.type.value; }
 
 function renderChips() {
   const type = currentType();
-  const cats = data.categories.filter((c) => c.type === type);
+  const cats = catsOf(type);
   if (state.selectedCat[type] && !cats.some((c) => c.id === state.selectedCat[type])) state.selectedCat[type] = null;
   $('#cat-chips').innerHTML = cats.map((c) => `
     <button type="button" class="chip" role="radio" data-cat="${c.id}"
@@ -391,7 +397,8 @@ function renderCategoryChart() {
     const name = catName(t.categoryId);
     totals.set(name, (totals.get(name) || 0) + t.amount);
   }
-  const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+  // 金額の大きい順。ただし「その他」は常に最後
+  const rows = otherLast([...totals.entries()].sort((a, b) => b[1] - a[1]), (r) => r[0]);
   const sum = rows.reduce((s, r) => s + r[1], 0);
   const el = $('#cat-chart');
   if (!rows.length) { el.innerHTML = '<p class="empty">この月の支出はありません</p>'; return; }
@@ -406,10 +413,19 @@ function renderCategoryChart() {
 }
 
 function renderPie(el, rows, sum) {
-  let slices = rows.slice(0, PIE_MAX_SLICES).map(([name, v], i) => ({ name, v, cls: `c${i + 1}` }));
-  if (rows.length > PIE_MAX_SLICES) {
-    const rest = rows.slice(PIE_MAX_SLICES);
-    slices.push({ name: `その他の項目（${rest.length}件）`, v: rest.reduce((s, r) => s + r[1], 0), cls: 'c-other', detail: rest });
+  // 上位6件（「その他」カテゴリを除く）を色分けし、残りと「その他」カテゴリは最後の灰色1枠にまとめる
+  const named = rows.filter(([name]) => !isOther(name));
+  const slices = named.slice(0, PIE_MAX_SLICES).map(([name, v], i) => ({ name, v, cls: `c${i + 1}` }));
+  const rest = [...named.slice(PIE_MAX_SLICES), ...rows.filter(([name]) => isOther(name))];
+  if (rest.length) {
+    const onlyOther = rest.length === 1 && isOther(rest[0][0]);
+    const extra = rest.filter(([name]) => !isOther(name)).length;
+    slices.push({
+      name: onlyOther ? OTHER_NAME : `その他（ほか${extra}項目を含む）`,
+      v: rest.reduce((s, r) => s + r[1], 0),
+      cls: 'c-other',
+      detail: onlyOther ? null : rest,
+    });
   }
   const S = 240, C = S / 2, RO = 110, RI = 68;
   const pt = (r, a) => `${(C + r * Math.cos(a)).toFixed(2)},${(C + r * Math.sin(a)).toFixed(2)}`;
@@ -587,8 +603,8 @@ function goalFor(month) {
 // 存在する支出カテゴリのうち目標があるもの（カテゴリの並び順）
 function catGoalList(g) {
   if (!g?.cats) return [];
-  return data.categories
-    .filter((c) => c.type === 'expense' && g.cats[c.id] !== undefined)
+  return catsOf('expense')
+    .filter((c) => g.cats[c.id] !== undefined)
     .map((c) => ({ cat: c, goal: g.cats[c.id] }));
 }
 
@@ -644,7 +660,7 @@ function renderGoalCard() {
         <details class="cat-goals" ${catGoalList(g).length ? 'open' : ''}>
           <summary>カテゴリ別の支出目標</summary>
           <div class="cat-goal-inputs">
-            ${data.categories.filter((c) => c.type === 'expense').map((c) => `
+            ${catsOf('expense').map((c) => `
               <label class="cat-goal-input"><span>${esc(c.name)}</span>
                 <input class="amount-input" data-goal-cat="${c.id}" inputmode="numeric" placeholder="未設定" value="${val(g?.cats?.[c.id])}"></label>`).join('')}
           </div>
@@ -753,7 +769,7 @@ document.addEventListener('input', (e) => {
 function renderSettings() {
   $('#last-backup').textContent = data.lastBackupAt ? new Date(data.lastBackupAt).toLocaleString('ja-JP') : '未実施';
   for (const type of ['expense', 'income']) {
-    $(`#cat-list-${type}`).innerHTML = data.categories.filter((c) => c.type === type).map((c) => {
+    $(`#cat-list-${type}`).innerHTML = catsOf(type).map((c) => {
       const used = data.transactions.filter((t) => t.categoryId === c.id).length;
       return `<li><span>${esc(c.name)}<span class="count">${used ? used + '件' : ''}</span></span>
         <button type="button" class="small danger" data-del-cat="${c.id}" ${used ? 'disabled' : ''}>削除</button></li>`;
