@@ -26,8 +26,11 @@ function defaultData() {
 
 // 目標：{ from: 'YYYY-MM', expense: 整数|null, saving: 整数|null }
 // from の月から、次に別の目標を設定した月の前月まで適用される
+// cats はカテゴリ別の支出目標 { カテゴリID: 整数 }（任意）
+const isAmount = (v) => Number.isInteger(v) && v >= 0;
 const isValidGoal = (g) => g && /^\d{4}-\d{2}$/.test(g.from)
-  && [g.expense, g.saving].every((v) => v === null || (Number.isInteger(v) && v >= 0));
+  && [g.expense, g.saving].every((v) => v === null || isAmount(v))
+  && (g.cats === undefined || (g.cats && typeof g.cats === 'object' && Object.values(g.cats).every(isAmount)));
 const cleanGoals = (goals) => (Array.isArray(goals) ? goals.filter(isValidGoal) : []);
 
 function isValidData(d) {
@@ -132,6 +135,22 @@ function renderChips() {
   $('#cat-chips').innerHTML = cats.map((c) => `
     <button type="button" class="chip" role="radio" data-cat="${c.id}"
       aria-checked="${c.id === state.selectedCat[type]}">${esc(c.name)}</button>`).join('');
+  renderCatGoalHint();
+}
+
+// 選んだカテゴリに目標があれば、その月の残りを表示
+function renderCatGoalHint() {
+  const el = $('#cat-goal-hint');
+  const catId = state.selectedCat[currentType()];
+  const month = (form.date.value || today()).slice(0, 7);
+  const goal = currentType() === 'expense' && catId ? goalFor(month)?.cats?.[catId] : undefined;
+  if (goal === undefined) { el.classList.add('hidden'); return; }
+  const spent = monthTx(month).filter((t) => t.type === 'expense' && t.categoryId === catId).reduce((s, t) => s + t.amount, 0);
+  const diff = goal - spent;
+  const label = month === today().slice(0, 7) ? '今月' : monthLabel(month);
+  el.classList.remove('hidden');
+  el.classList.toggle('bad', diff < 0);
+  el.textContent = `${catName(catId)}：${label}は ${yen(spent)} / 目標 ${yen(goal)}　` + (diff < 0 ? `⚠ ${yen(-diff)} オーバー` : `あと ${yen(diff)}`);
 }
 $('#cat-chips').addEventListener('click', (e) => {
   const b = e.target.closest('[data-cat]');
@@ -139,7 +158,10 @@ $('#cat-chips').addEventListener('click', (e) => {
   state.selectedCat[currentType()] = b.dataset.cat;
   renderChips();
 });
-form.addEventListener('change', (e) => { if (e.target.name === 'type') renderChips(); });
+form.addEventListener('change', (e) => {
+  if (e.target.name === 'type') renderChips();
+  if (e.target.name === 'date') renderCatGoalHint();
+});
 
 // 金額は数字だけ受け付け、3桁区切りで表示
 amountInput.addEventListener('input', () => {
@@ -395,7 +417,15 @@ $('#next-year').addEventListener('click', () => { state.year++; hideTip(); rende
 function goalFor(month) {
   let best = null;
   for (const g of data.goals) if (g.from <= month && (!best || g.from > best.from)) best = g;
-  return best && (best.expense !== null || best.saving !== null) ? best : null;
+  return best && (best.expense !== null || best.saving !== null || catGoalList(best).length) ? best : null;
+}
+
+// 存在する支出カテゴリのうち目標があるもの（カテゴリの並び順）
+function catGoalList(g) {
+  if (!g?.cats) return [];
+  return data.categories
+    .filter((c) => c.type === 'expense' && g.cats[c.id] !== undefined)
+    .map((c) => ({ cat: c, goal: g.cats[c.id] }));
 }
 
 function monthTotals(month) {
@@ -447,12 +477,22 @@ function renderGoalCard() {
       <form id="goal-form" class="goal-form" autocomplete="off">
         <label class="field">支出の目標額（月）<input class="amount-input" name="expense" inputmode="numeric" placeholder="未設定" value="${val(g?.expense)}"></label>
         <label class="field">貯金の目標額（月）<input class="amount-input" name="saving" inputmode="numeric" placeholder="未設定" value="${val(g?.saving)}"></label>
+        <details class="cat-goals" ${catGoalList(g).length ? 'open' : ''}>
+          <summary>カテゴリ別の支出目標</summary>
+          <div class="cat-goal-inputs">
+            ${data.categories.filter((c) => c.type === 'expense').map((c) => `
+              <label class="cat-goal-input"><span>${esc(c.name)}</span>
+                <input class="amount-input" data-goal-cat="${c.id}" inputmode="numeric" placeholder="未設定" value="${val(g?.cats?.[c.id])}"></label>`).join('')}
+          </div>
+          <p class="muted" id="cat-goal-sum"></p>
+        </details>
         <p class="muted">${monthLabel(month)}から適用され、翌月以降も同じ目標が続きます。空欄にすると目標なしになります。</p>
         <div class="edit-actions">
           <button type="button" id="goal-cancel">やめる</button>
           <button type="submit" class="primary">保存</button>
         </div>
       </form>`;
+    updateCatGoalSum();
     return;
   }
   if (!g) {
@@ -463,7 +503,37 @@ function renderGoalCard() {
   const t = monthTotals(month);
   el.innerHTML = `<div class="card-head"><h2>目標との差額</h2><button type="button" class="small" id="goal-edit">変更</button></div>
     ${g.expense !== null ? expenseGoalHtml(t.expense, g.expense, month) : ''}
-    ${g.saving !== null ? savingGoalHtml(t.saving, g.saving) : ''}`;
+    ${g.saving !== null ? savingGoalHtml(t.saving, g.saving) : ''}
+    ${catGoalsHtml(g, month)}`;
+}
+
+function catGoalsHtml(g, month) {
+  const list = catGoalList(g);
+  if (!list.length) return '';
+  const spent = new Map();
+  for (const t of monthTx(month)) if (t.type === 'expense') spent.set(t.categoryId, (spent.get(t.categoryId) || 0) + t.amount);
+  return `<div class="goal-row cat-goal-list">
+    <div class="goal-top"><span class="goal-name">カテゴリ別</span></div>
+    ${list.map(({ cat, goal }) => {
+      const s = spent.get(cat.id) || 0;
+      const diff = goal - s;
+      return `<div class="cat-goal">
+        <div class="goal-top"><span>${esc(cat.name)}</span><span>${yen(s)} <span class="muted">/ ${yen(goal)}</span></span></div>
+        <div class="meter thin"><div class="meter-fill expense ${diff < 0 ? 'over' : ''}" style="width:${pct(s, goal)}%"></div></div>
+        <div class="cat-goal-diff ${diff < 0 ? 'bad' : ''}">${diff < 0 ? `⚠ ${yen(-diff)} オーバー` : `残り ${yen(diff)}`}</div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+// 目標フォーム：カテゴリ別目標の合計と、支出目標との比較
+function updateCatGoalSum() {
+  const el = $('#cat-goal-sum');
+  if (!el) return;
+  const num = (s) => Number(s.replace(/\D/g, '')) || 0;
+  const sum = [...$$('[data-goal-cat]')].reduce((s, i) => s + num(i.value), 0);
+  const total = $('#goal-form [name=expense]').value ? num($('#goal-form [name=expense]').value) : null;
+  el.textContent = `カテゴリ別の合計 ${yen(sum)}` + (total !== null && sum > total ? `（支出の目標額 ${yen(total)} を超えています）` : '');
 }
 
 // 入力画面の「今月あといくら使えるか」
@@ -492,12 +562,17 @@ document.addEventListener('submit', (e) => {
   if (e.target.id !== 'goal-form') return;
   e.preventDefault();
   const num = (s) => { const d = s.replace(/\D/g, ''); return d ? Number(d) : null; };
-  const goal = { from: state.month, expense: num(e.target.expense.value), saving: num(e.target.saving.value) };
+  const cats = {};
+  for (const i of e.target.querySelectorAll('[data-goal-cat]')) {
+    const v = num(i.value);
+    if (v !== null) cats[i.dataset.goalCat] = v;
+  }
+  const goal = { from: state.month, expense: num(e.target.expense.value), saving: num(e.target.saving.value), cats };
   data.goals = data.goals.filter((g) => g.from !== goal.from);
   data.goals.push(goal);
   saveData();
   state.goalEditing = false;
-  toast(goal.expense === null && goal.saving === null ? `${monthLabel(goal.from)}以降の目標をなしにしました` : `${monthLabel(goal.from)}以降の目標を保存しました`);
+  toast(goal.expense === null && goal.saving === null && !Object.keys(cats).length ?`${monthLabel(goal.from)}以降の目標をなしにしました` : `${monthLabel(goal.from)}以降の目標を保存しました`);
   renderHistory();
 });
 
@@ -507,6 +582,7 @@ document.addEventListener('input', (e) => {
   const el = e.target;
   const digits = el.value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
   el.value = digits ? Number(digits).toLocaleString('ja-JP') : '';
+  if (el.closest('#goal-form')) updateCatGoalSum();
 });
 
 // ================= 設定 =================

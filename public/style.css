@@ -167,6 +167,18 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .good { color: var(--good); }
 .goal-form { display: grid; gap: 10px; }
 .goal-form .muted { margin: 0; }
+.cat-goals summary { padding: 4px 0; }
+.cat-goal-inputs { display: grid; gap: 6px; margin-top: 8px; }
+.cat-goal-input { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 10px; font-size: 14px; }
+.cat-goal-input input { padding: 7px 10px; text-align: right; }
+.cat-goals #cat-goal-sum { margin: 8px 0 0; text-align: right; }
+.cat-goal-list .goal-top { font-size: 13px; }
+.cat-goal { padding: 6px 0 4px; }
+.meter.thin { height: 6px; margin: 5px 0 3px; }
+.cat-goal-diff { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.cat-goal-diff.bad { color: var(--danger); }
+.cat-goal-hint { margin: -6px 0 12px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cat-goal-hint.bad { color: var(--danger); }
 .goal-mini {
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   padding: 10px 14px 6px; margin-bottom: 12px; cursor: pointer;
