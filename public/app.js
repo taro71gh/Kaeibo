@@ -85,12 +85,14 @@ const state = {
 };
 
 // ================= 共通UI =================
-function toast(msg) {
+// warn: 目標オーバーなどの警告（赤・長めに表示）
+function toast(msg, { warn = false } = {}) {
   const el = $('#toast');
   el.textContent = msg;
+  el.classList.toggle('warn', warn);
   el.classList.remove('hidden');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => el.classList.add('hidden'), 2200);
+  toast.t = setTimeout(() => el.classList.add('hidden'), warn ? 5000 : 2200);
 }
 
 function showView(view) {
@@ -104,6 +106,7 @@ function showView(view) {
 $$('.tab').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
 
 function render() {
+  renderOverBadge();
   if (state.view === 'input') renderInput();
   if (state.view === 'history') renderHistory();
   if (state.view === 'report') renderReport();
@@ -211,22 +214,37 @@ form.addEventListener('submit', (e) => {
   if (!categoryId) { toast('カテゴリを選んでください'); return; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('日付を入力してください'); return; }
   const memo = form.memo.value.trim().slice(0, 200);
+  const month = date.slice(0, 7);
+  const before = goalChecks(month);
 
+  let msg;
   if (state.editingId) {
     const t = data.transactions.find((x) => x.id === state.editingId);
     if (t) Object.assign(t, { type, amount, categoryId, date, memo, updatedAt: Date.now() });
     saveData();
     resetForm();
-    toast('更新しました');
+    msg = '更新しました';
   } else {
     data.transactions.push({ id: newId(), type, amount, categoryId, date, memo, createdAt: Date.now() });
     saveData();
     resetForm({ keepDate: true });
-    toast(`${catName(categoryId)} ${yen(amount)} を追加しました`);
+    msg = `${catName(categoryId)} ${yen(amount)} を追加しました`;
   }
+  const warnings = overWarnings(before, goalChecks(month));
+  toast([msg, ...warnings].join('\n'), { warn: warnings.length > 0 });
   amountInput.blur();
-  renderInput();
+  render();
 });
+
+// 今回の記録で支出が増えた目標のうち、目標を超えているものの警告文
+function overWarnings(before, after) {
+  const prev = new Map(before.map((c) => [c.key, c.spent]));
+  return after
+    .filter((c) => c.spent > c.goal && c.spent > (prev.get(c.key) ?? 0))
+    .map((c) => ((prev.get(c.key) ?? 0) <= c.goal
+      ? `⚠ ${c.label}の目標（${yen(c.goal)}）を ${yen(c.spent - c.goal)} 超えました`
+      : `⚠ ${c.label}は目標を ${yen(c.spent - c.goal)} 超えています`));
+}
 
 function startEdit(id) {
   const t = data.transactions.find((x) => x.id === id);
@@ -249,7 +267,7 @@ $('#delete-btn').addEventListener('click', () => {
   saveData();
   resetForm();
   toast('削除しました');
-  renderInput();
+  render();
 });
 
 // ================= 履歴 =================
@@ -625,6 +643,45 @@ function daysLeft(month) {
 const monthLabel = (m) => `${m.slice(0, 4)}年${Number(m.slice(5))}月`;
 const pct = (v, max) => (max > 0 ? Math.max(0, Math.min(100, (v / max) * 100)) : v > 0 ? 100 : 0);
 
+// 支出のバー。目標を超えたら「目標までの分」と「超えた分（赤の斜線）」に分けて表示
+function meterHtml(spent, goal, extra = '') {
+  if (spent > goal) {
+    const base = (goal / spent) * 100;
+    return `<div class="meter over ${extra}" title="目標 ${yen(goal)}">
+      ${goal > 0 ? `<div class="meter-fill expense" style="width:${base}%"></div>` : ''}
+      <div class="meter-excess" style="width:${100 - base}%"></div></div>`;
+  }
+  return `<div class="meter ${extra}"><div class="meter-fill expense" style="width:${pct(spent, goal)}%"></div></div>`;
+}
+
+// その月の支出目標（全体＋カテゴリ別）と実績の一覧
+function goalChecks(month) {
+  const g = goalFor(month);
+  if (!g) return [];
+  const spent = new Map();
+  let total = 0;
+  for (const t of monthTx(month)) {
+    if (t.type !== 'expense') continue;
+    total += t.amount;
+    spent.set(t.categoryId, (spent.get(t.categoryId) || 0) + t.amount);
+  }
+  const list = [];
+  if (g.expense !== null) {
+    list.push({ key: 'total', label: month === today().slice(0, 7) ? '今月の支出' : `${monthLabel(month)}の支出`, goal: g.expense, spent: total });
+  }
+  for (const { cat, goal } of catGoalList(g)) list.push({ key: cat.id, label: cat.name, goal, spent: spent.get(cat.id) || 0 });
+  return list;
+}
+const hasOver = (month) => goalChecks(month).some((c) => c.spent > c.goal);
+
+// 今月どれかの目標を超えていたら、下のタブの「履歴」に赤い印
+function renderOverBadge() {
+  const over = hasOver(today().slice(0, 7));
+  const tab = $('.tab[data-view="history"]');
+  tab.classList.toggle('alert', over);
+  tab.setAttribute('aria-label', over ? '履歴（今月の目標オーバーあり）' : '履歴');
+}
+
 function expenseGoalHtml(expense, goal, month) {
   const diff = goal - expense;
   const over = diff < 0;
@@ -632,7 +689,7 @@ function expenseGoalHtml(expense, goal, month) {
   const perDay = !over && dl ? `（1日あたり ${yen(Math.floor(diff / dl))}・残り${dl}日）` : '';
   return `<div class="goal-row">
     <div class="goal-top"><span class="goal-name">支出</span><span>${yen(expense)} <span class="muted">/ 目標 ${yen(goal)}</span></span></div>
-    <div class="meter"><div class="meter-fill expense ${over ? 'over' : ''}" style="width:${pct(expense, goal)}%"></div></div>
+    ${meterHtml(expense, goal)}
     <div class="goal-diff ${over ? 'bad' : ''}">${over ? `⚠ 目標を <strong>${yen(-diff)}</strong> オーバー` : `残り <strong>${yen(diff)}</strong>${perDay}`}</div>
   </div>`;
 }
@@ -681,7 +738,8 @@ function renderGoalCard() {
     return;
   }
   const t = monthTotals(month);
-  el.innerHTML = `<div class="card-head"><h2>目標との差額</h2><button type="button" class="small" id="goal-edit">変更</button></div>
+  const badge = hasOver(month) ? '<span class="over-badge">⚠ オーバーあり</span>' : '';
+  el.innerHTML = `<div class="card-head"><h2>目標との差額${badge}</h2><button type="button" class="small" id="goal-edit">変更</button></div>
     ${g.expense !== null ? expenseGoalHtml(t.expense, g.expense, month) : ''}
     ${g.saving !== null ? savingGoalHtml(t.saving, g.saving) : ''}
     ${catGoalsHtml(g, month)}`;
@@ -699,7 +757,7 @@ function catGoalsHtml(g, month) {
       const diff = goal - s;
       return `<div class="cat-goal">
         <div class="goal-top"><span>${esc(cat.name)}</span><span>${yen(s)} <span class="muted">/ ${yen(goal)}</span></span></div>
-        <div class="meter thin"><div class="meter-fill expense ${diff < 0 ? 'over' : ''}" style="width:${pct(s, goal)}%"></div></div>
+        ${meterHtml(s, goal, 'thin')}
         <div class="cat-goal-diff ${diff < 0 ? 'bad' : ''}">${diff < 0 ? `⚠ ${yen(-diff)} オーバー` : `残り ${yen(diff)}`}</div>
       </div>`;
     }).join('')}
@@ -730,7 +788,7 @@ function renderGoalMini() {
       <span>今月の支出 ${yen(expense)} <span class="muted">/ ${yen(g.expense)}</span></span>
       <span class="${diff < 0 ? 'bad' : ''}">${diff < 0 ? `⚠ ${yen(-diff)} オーバー` : `あと <strong>${yen(diff)}</strong>（1日 ${yen(Math.floor(diff / dl))}）`}</span>
     </div>
-    <div class="meter"><div class="meter-fill expense ${diff < 0 ? 'over' : ''}" style="width:${pct(expense, g.expense)}%"></div></div>`;
+    ${meterHtml(expense, g.expense)}`;
 }
 $('#goal-mini').addEventListener('click', () => { state.month = today().slice(0, 7); showView('history'); });
 
@@ -753,7 +811,7 @@ document.addEventListener('submit', (e) => {
   saveData();
   state.goalEditing = false;
   toast(goal.expense === null && goal.saving === null && !Object.keys(cats).length ?`${monthLabel(goal.from)}以降の目標をなしにしました` : `${monthLabel(goal.from)}以降の目標を保存しました`);
-  renderHistory();
+  render();
 });
 
 // 金額入力欄（目標など）は数字だけ受け付けて3桁区切り

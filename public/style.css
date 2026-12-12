@@ -204,7 +204,22 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .meter-fill { height: 100%; border-radius: 4px; }
 .meter-fill.expense { background: var(--expense); }
 .meter-fill.saving { background: var(--income); }
-.meter-fill.over { background: var(--danger); }
+/* 目標オーバー：目標までの分＋超えた分（赤の斜線）。間に2pxのすき間 */
+.meter.over { display: flex; gap: 2px; }
+.meter.over .meter-fill { border-radius: 4px 0 0 4px; }
+.meter-excess {
+  height: 100%; border-radius: 0 4px 4px 0; min-width: 4px;
+  background: repeating-linear-gradient(135deg, var(--danger) 0 4px, color-mix(in srgb, var(--danger) 45%, var(--surface)) 4px 7px);
+}
+.over-badge {
+  display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; vertical-align: 2px;
+  font-size: 12px; font-weight: 600; color: #fff; background: var(--danger);
+}
+.tab .ico { position: relative; }
+.tab.alert .ico::after {
+  content: ''; position: absolute; top: -2px; right: -7px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--surface);
+}
 .goal-diff { font-size: 14px; font-variant-numeric: tabular-nums; }
 .goal-diff strong { font-size: 17px; }
 .bad { color: var(--danger); }
@@ -329,5 +344,6 @@ th { font-size: 12px; color: var(--text-2); font-weight: 500; }
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 60;
   bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom));
   background: var(--text); color: var(--surface); padding: 10px 18px; border-radius: 10px; font-size: 14px;
-  max-width: 90vw;
+  max-width: 90vw; white-space: pre-line; text-align: center;
 }
+.toast.warn { background: var(--danger); color: #fff; font-weight: 600; text-align: left; }
