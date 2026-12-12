@@ -273,6 +273,12 @@ function renderHistory() {
   $('#sum-balance').className = 'value ' + (income - expense < 0 ? 'minus' : income - expense > 0 ? 'plus' : '');
   renderGoalCard();
 
+  const isCal = prefs.historyView === 'calendar';
+  $$('[data-hview]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.hview === prefs.historyView)));
+  $('#history-list').classList.toggle('hidden', isCal);
+  $('#calendar').classList.toggle('hidden', !isCal);
+  if (isCal) { renderCalendar(txs); return; }
+
   if (!txs.length) { $('#history-list').innerHTML = '<p class="empty">この月の記録はありません</p>'; return; }
   const byDay = new Map();
   for (const t of txs) { if (!byDay.has(t.date)) byDay.set(t.date, []); byDay.get(t.date).push(t); }
@@ -285,6 +291,73 @@ function renderHistory() {
   $('#history-list').innerHTML = html;
 }
 
+// ---- カレンダー表示 ----
+// セル内は幅が狭いので短く（1万円以上は「1.2万」）
+const shortAmount = (v) => (v >= 10000 ? `${Math.round(v / 1000) / 10}万` : v.toLocaleString('ja-JP'));
+const sumOf = (list, type) => list.filter((t) => t.type === type).reduce((s, t) => s + t.amount, 0);
+
+function renderCalendar(txs) {
+  const month = state.month;
+  const [y, m] = month.split('-').map(Number);
+  const startDow = new Date(y, m - 1, 1).getDay();
+  const days = new Date(y, m, 0).getDate();
+  if (!state.selectedDay?.startsWith(month)) state.selectedDay = today().startsWith(month) ? today() : null;
+
+  const byDay = new Map();
+  for (const t of txs) { if (!byDay.has(t.date)) byDay.set(t.date, []); byDay.get(t.date).push(t); }
+  const maxExp = Math.max(0, ...[...byDay.values()].map((l) => sumOf(l, 'expense')));
+  // 支出額の濃さ（その月の最大額に対する割合で4段階）
+  const level = (v) => (!v || !maxExp ? 0 : Math.min(4, Math.ceil((v / maxExp) * 4)));
+
+  let cells = WEEK.map((w) => `<div class="cal-dow">${w}</div>`).join('');
+  cells += '<div class="cal-blank"></div>'.repeat(startDow);
+  for (let d = 1; d <= days; d++) {
+    const key = `${month}-${pad(d)}`;
+    const list = byDay.get(key) || [];
+    const exp = sumOf(list, 'expense'), inc = sumOf(list, 'income');
+    const cls = [`lv${level(exp)}`, key === state.selectedDay ? 'sel' : '', key === today() ? 'today' : ''].join(' ');
+    const aria = `${m}月${d}日` + (exp ? ` 支出${exp}円` : '') + (inc ? ` 収入${inc}円` : '');
+    cells += `<button type="button" class="cal-day ${cls}" data-day="${key}" aria-label="${aria}">
+      <span class="d">${d}</span>
+      ${exp ? `<span class="e">${shortAmount(exp)}</span>` : ''}
+      ${inc ? `<span class="i">+${shortAmount(inc)}</span>` : ''}
+    </button>`;
+  }
+  const trailing = (7 - ((startDow + days) % 7)) % 7;
+  cells += '<div class="cal-blank"></div>'.repeat(trailing);
+
+  let detail;
+  if (!state.selectedDay) {
+    detail = '<p class="empty">日付をタップすると、その日の内訳が表示されます</p>';
+  } else {
+    const list = (byDay.get(state.selectedDay) || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const exp = sumOf(list, 'expense'), inc = sumOf(list, 'income');
+    detail = `<div class="day-head"><span>${fmtDate(state.selectedDay)}</span>
+        <span>${exp ? `<span class="day-expense">支出 ${yen(exp)}</span>` : ''}${inc ? ` <span class="day-income">収入 ${yen(inc)}</span>` : ''}</span></div>
+      ${list.length ? `<ul class="tx-list card">${list.map((t) => txRow(t, false)).join('')}</ul>` : '<p class="empty">この日の記録はありません</p>'}
+      <button type="button" class="block" data-add-day="${state.selectedDay}">＋ この日に記録を追加</button>`;
+  }
+
+  $('#calendar').innerHTML = `<div class="card cal-card">
+      <div class="cal-grid">${cells}</div>
+      <div class="cal-legend"><span>少</span><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i><span>多</span><span class="cal-legend-note">色の濃さ＝その日の支出額</span></div>
+    </div>
+    <div class="cal-detail">${detail}</div>`;
+}
+
+document.addEventListener('click', (e) => {
+  const v = e.target.closest('[data-hview]');
+  if (v) { setPref('historyView', v.dataset.hview); renderHistory(); return; }
+  const day = e.target.closest('[data-day]');
+  if (day) { state.selectedDay = day.dataset.day; renderHistory(); return; }
+  const add = e.target.closest('[data-add-day]');
+  if (add) {
+    resetForm();
+    form.date.value = add.dataset.addDay;
+    showView('input');
+  }
+});
+
 // ================= レポート =================
 function renderReport() {
   renderMonthInputs();
@@ -295,7 +368,7 @@ function renderReport() {
 // グラフの種類（端末ごとの表示設定。家計簿データとは別に保存）
 const PREF_KEY = 'kakeibo.prefs';
 const prefs = (() => {
-  const def = { catChart: 'bar', yearChart: 'bar' };
+  const def = { catChart: 'bar', yearChart: 'bar', historyView: 'list' };
   try { return { ...def, ...JSON.parse(localStorage.getItem(PREF_KEY)) }; } catch { return def; }
 })();
 function setPref(key, value) {
