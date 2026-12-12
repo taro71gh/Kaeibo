@@ -21,8 +21,14 @@ function defaultData() {
   ['食費', '日用品', '住居費', '水道光熱費', '通信費', '交通費', '医療費', '娯楽', '衣服', '交際費', 'その他']
     .forEach((name) => cats.push({ id: newId(), name, type: 'expense' }));
   ['給与', '賞与', '副収入', 'その他'].forEach((name) => cats.push({ id: newId(), name, type: 'income' }));
-  return { version: 1, categories: cats, transactions: [], lastBackupAt: null, lastChangeAt: null };
+  return { version: 1, categories: cats, transactions: [], goals: [], lastBackupAt: null, lastChangeAt: null };
 }
+
+// 目標：{ from: 'YYYY-MM', expense: 整数|null, saving: 整数|null }
+// from の月から、次に別の目標を設定した月の前月まで適用される
+const isValidGoal = (g) => g && /^\d{4}-\d{2}$/.test(g.from)
+  && [g.expense, g.saving].every((v) => v === null || (Number.isInteger(v) && v >= 0));
+const cleanGoals = (goals) => (Array.isArray(goals) ? goals.filter(isValidGoal) : []);
 
 function isValidData(d) {
   return d && Array.isArray(d.categories) && Array.isArray(d.transactions)
@@ -35,7 +41,7 @@ function isValidData(d) {
 function loadData() {
   try {
     const d = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (isValidData(d)) return d;
+    if (isValidData(d)) { d.goals = cleanGoals(d.goals); return d; }
   } catch { /* 初回または破損時は既定値 */ }
   return defaultData();
 }
@@ -66,6 +72,7 @@ const state = {
   year: new Date().getFullYear(),
   selectedCat: { expense: null, income: null },
   editingId: null,
+  goalEditing: false,
 };
 
 // ================= 共通UI =================
@@ -155,6 +162,7 @@ function renderInput() {
     : '<li class="empty-row">まだ記録がありません</li>';
 
   renderBackupBanner();
+  renderGoalMini();
 }
 
 function resetForm({ keepDate = false } = {}) {
@@ -222,7 +230,7 @@ function monthTx(month) {
 }
 
 function renderMonthInputs() { $$('.month-input').forEach((i) => { i.value = state.month; }); }
-function setMonth(m) { state.month = m; render(); }
+function setMonth(m) { state.month = m; state.goalEditing = false; render(); }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-month-shift]');
   if (!b) return;
@@ -240,6 +248,7 @@ function renderHistory() {
   $('#sum-income').textContent = yen(income);
   $('#sum-expense').textContent = yen(expense);
   $('#sum-balance').textContent = signedYen(income - expense);
+  renderGoalCard();
 
   if (!txs.length) { $('#history-list').innerHTML = '<p class="empty">この月の記録はありません</p>'; return; }
   const byDay = new Map();
@@ -382,6 +391,124 @@ function shortYen(v) {
 $('#prev-year').addEventListener('click', () => { state.year--; hideTip(); renderYearChart(); });
 $('#next-year').addEventListener('click', () => { state.year++; hideTip(); renderYearChart(); });
 
+// ================= 目標 =================
+function goalFor(month) {
+  let best = null;
+  for (const g of data.goals) if (g.from <= month && (!best || g.from > best.from)) best = g;
+  return best && (best.expense !== null || best.saving !== null) ? best : null;
+}
+
+function monthTotals(month) {
+  const txs = monthTx(month);
+  const income = txs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const expense = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  return { income, expense, saving: income - expense };
+}
+
+// 今月なら今日を含めた残り日数、それ以外は null
+function daysLeft(month) {
+  const now = new Date();
+  if (month !== today().slice(0, 7)) return null;
+  return new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
+}
+
+const monthLabel = (m) => `${m.slice(0, 4)}年${Number(m.slice(5))}月`;
+const pct = (v, max) => (max > 0 ? Math.max(0, Math.min(100, (v / max) * 100)) : v > 0 ? 100 : 0);
+
+function expenseGoalHtml(expense, goal, month) {
+  const diff = goal - expense;
+  const over = diff < 0;
+  const dl = daysLeft(month);
+  const perDay = !over && dl ? `（1日あたり ${yen(Math.floor(diff / dl))}・残り${dl}日）` : '';
+  return `<div class="goal-row">
+    <div class="goal-top"><span class="goal-name">支出</span><span>${yen(expense)} <span class="muted">/ 目標 ${yen(goal)}</span></span></div>
+    <div class="meter"><div class="meter-fill expense ${over ? 'over' : ''}" style="width:${pct(expense, goal)}%"></div></div>
+    <div class="goal-diff ${over ? 'bad' : ''}">${over ? `⚠ 目標を <strong>${yen(-diff)}</strong> オーバー` : `残り <strong>${yen(diff)}</strong>${perDay}`}</div>
+  </div>`;
+}
+
+function savingGoalHtml(saving, goal) {
+  const diff = saving - goal;
+  const reached = diff >= 0;
+  return `<div class="goal-row">
+    <div class="goal-top"><span class="goal-name">貯金（収入−支出）</span><span>${signedYen(saving)} <span class="muted">/ 目標 ${yen(goal)}</span></span></div>
+    <div class="meter"><div class="meter-fill saving" style="width:${pct(saving, goal)}%"></div></div>
+    <div class="goal-diff ${reached ? 'good' : ''}">${reached ? `✓ 目標を <strong>${yen(diff)}</strong> 上回っています` : `目標まであと <strong>${yen(-diff)}</strong>`}</div>
+  </div>`;
+}
+
+function renderGoalCard() {
+  const el = $('#goal-card');
+  const month = state.month;
+  const g = goalFor(month);
+  if (state.goalEditing) {
+    const val = (v) => (v === null || v === undefined ? '' : v.toLocaleString('ja-JP'));
+    el.innerHTML = `<h2>目標を設定</h2>
+      <form id="goal-form" class="goal-form" autocomplete="off">
+        <label class="field">支出の目標額（月）<input class="amount-input" name="expense" inputmode="numeric" placeholder="未設定" value="${val(g?.expense)}"></label>
+        <label class="field">貯金の目標額（月）<input class="amount-input" name="saving" inputmode="numeric" placeholder="未設定" value="${val(g?.saving)}"></label>
+        <p class="muted">${monthLabel(month)}から適用され、翌月以降も同じ目標が続きます。空欄にすると目標なしになります。</p>
+        <div class="edit-actions">
+          <button type="button" id="goal-cancel">やめる</button>
+          <button type="submit" class="primary">保存</button>
+        </div>
+      </form>`;
+    return;
+  }
+  if (!g) {
+    el.innerHTML = `<div class="card-head"><h2>目標</h2><button type="button" class="small" id="goal-edit">設定する</button></div>
+      <p class="muted">支出や貯金の目標額を決めると、この月の差額が表示されます。</p>`;
+    return;
+  }
+  const t = monthTotals(month);
+  el.innerHTML = `<div class="card-head"><h2>目標との差額</h2><button type="button" class="small" id="goal-edit">変更</button></div>
+    ${g.expense !== null ? expenseGoalHtml(t.expense, g.expense, month) : ''}
+    ${g.saving !== null ? savingGoalHtml(t.saving, g.saving) : ''}`;
+}
+
+// 入力画面の「今月あといくら使えるか」
+function renderGoalMini() {
+  const el = $('#goal-mini');
+  const month = today().slice(0, 7);
+  const g = goalFor(month);
+  if (!g || g.expense === null) { el.classList.add('hidden'); return; }
+  const { expense } = monthTotals(month);
+  const diff = g.expense - expense;
+  const dl = daysLeft(month);
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="goal-mini-text">
+      <span>今月の支出 ${yen(expense)} <span class="muted">/ ${yen(g.expense)}</span></span>
+      <span class="${diff < 0 ? 'bad' : ''}">${diff < 0 ? `⚠ ${yen(-diff)} オーバー` : `あと <strong>${yen(diff)}</strong>（1日 ${yen(Math.floor(diff / dl))}）`}</span>
+    </div>
+    <div class="meter"><div class="meter-fill expense ${diff < 0 ? 'over' : ''}" style="width:${pct(expense, g.expense)}%"></div></div>`;
+}
+$('#goal-mini').addEventListener('click', () => { state.month = today().slice(0, 7); showView('history'); });
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#goal-edit')) { state.goalEditing = true; renderGoalCard(); $('#goal-form [name=expense]').focus(); }
+  if (e.target.closest('#goal-cancel')) { state.goalEditing = false; renderGoalCard(); }
+});
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'goal-form') return;
+  e.preventDefault();
+  const num = (s) => { const d = s.replace(/\D/g, ''); return d ? Number(d) : null; };
+  const goal = { from: state.month, expense: num(e.target.expense.value), saving: num(e.target.saving.value) };
+  data.goals = data.goals.filter((g) => g.from !== goal.from);
+  data.goals.push(goal);
+  saveData();
+  state.goalEditing = false;
+  toast(goal.expense === null && goal.saving === null ? `${monthLabel(goal.from)}以降の目標をなしにしました` : `${monthLabel(goal.from)}以降の目標を保存しました`);
+  renderHistory();
+});
+
+// 金額入力欄（目標など）は数字だけ受け付けて3桁区切り
+document.addEventListener('input', (e) => {
+  if (!e.target.classList?.contains('amount-input')) return;
+  const el = e.target;
+  const digits = el.value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
+  el.value = digits ? Number(digits).toLocaleString('ja-JP') : '';
+});
+
 // ================= 設定 =================
 function renderSettings() {
   $('#last-backup').textContent = data.lastBackupAt ? new Date(data.lastBackupAt).toLocaleString('ja-JP') : '未実施';
@@ -447,7 +574,7 @@ async function shareOrDownload(content, filename, mime) {
 async function backup() {
   const payload = {
     app: 'kakeibo', version: 1, exportedAt: new Date().toISOString(),
-    categories: data.categories, transactions: data.transactions,
+    categories: data.categories, transactions: data.transactions, goals: data.goals,
   };
   const ok = await shareOrDownload(JSON.stringify(payload), `kakeibo-backup-${today()}.json`, 'application/json');
   if (!ok) return;
@@ -476,7 +603,7 @@ $('#restore-file').addEventListener('change', async (e) => {
   if (d?.app !== 'kakeibo' || !isValidData(d)) { toast('家計簿のバックアップファイルではありません'); return; }
   const when = d.exportedAt ? new Date(d.exportedAt).toLocaleString('ja-JP') : '不明';
   if (!confirm(`バックアップ（${when}・${d.transactions.length}件）で、今のデータ（${data.transactions.length}件）を置き換えます。よろしいですか？`)) return;
-  data = { version: 1, categories: d.categories, transactions: d.transactions, lastBackupAt: Date.now(), lastChangeAt: Date.now() - 1 };
+  data = { version: 1, categories: d.categories, transactions: d.transactions, goals: cleanGoals(d.goals), lastBackupAt: Date.now(), lastChangeAt: Date.now() - 1 };
   saveData({ changed: false });
   resetForm();
   toast('復元しました');

@@ -11,6 +11,7 @@
   --grid: #ececea;
   --danger: #c73232;
   --warn-bg: #fff4e0;
+  --good: #1a7f37;
   --tabbar-h: 60px;
 }
 @media (prefers-color-scheme: dark) {
@@ -27,6 +28,7 @@
     --grid: #262626;
     --danger: #eb6263;
     --warn-bg: #3a2c12;
+    --good: #0aac23;
   }
 }
 
@@ -147,6 +149,30 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 }
 .stat .label { font-size: 12px; color: var(--text-2); }
 .stat .value { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- 目標 ---- */
+.stats + .goal-card { margin-top: 8px; }
+.goal-row { padding: 6px 0 10px; }
+.goal-row + .goal-row { border-top: 1px solid var(--border); padding-top: 12px; }
+.goal-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.goal-name { font-weight: 600; }
+.meter { height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; margin: 8px 0 6px; }
+.meter-fill { height: 100%; border-radius: 4px; }
+.meter-fill.expense { background: var(--expense); }
+.meter-fill.saving { background: var(--income); }
+.meter-fill.over { background: var(--danger); }
+.goal-diff { font-size: 14px; font-variant-numeric: tabular-nums; }
+.goal-diff strong { font-size: 17px; }
+.bad { color: var(--danger); }
+.good { color: var(--good); }
+.goal-form { display: grid; gap: 10px; }
+.goal-form .muted { margin: 0; }
+.goal-mini {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 10px 14px 6px; margin-bottom: 12px; cursor: pointer;
+}
+.goal-mini-text { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.goal-mini .meter { margin: 6px 0 4px; height: 6px; }
 
 /* ---- レポート ---- */
 .bar-row { display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: 10px; padding: 6px 0; }
