@@ -118,7 +118,19 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 
 .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 14px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); min-width: 0; }
-.field input { min-width: 0; max-width: 100%; }
+.field input, .field select { min-width: 0; max-width: 100%; height: 44px; }
+/* iPhone(Safari)の日付欄は独自の最小幅を持ち、隣の欄にはみ出すため標準の見た目を外す */
+input[type="date"] {
+  -webkit-appearance: none; appearance: none;
+  display: block; min-width: 0; max-width: 100%; box-sizing: border-box;
+  min-height: 44px; /* 見た目を外すと高さが縮むので、他の入力欄とそろえる */
+  background: var(--surface); color: var(--text); text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type="date"] { padding-left: 10px; padding-right: 8px; }
+/* 入力画面は日付の方が文字数が多いので少し広く */
+#tx-form .row2 { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+input[type="date"]::-webkit-calendar-picker-indicator { margin: 0; }
 .edit-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 
 .banner {
