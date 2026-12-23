@@ -388,16 +388,29 @@ document.addEventListener('click', (e) => {
 });
 
 // ================= レポート =================
+// レポート内の切り替え：カテゴリ別の支出（月ごと）／月別の収入と支出（年ごと）
 function renderReport() {
+  const isYear = prefs.reportView === 'year';
+  $$('[data-rview]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rview === prefs.reportView)));
+  $('#report-category').classList.toggle('hidden', isYear);
+  $('#report-month-nav').classList.toggle('hidden', isYear); // 月別の方は年の切り替えを使う
+  $('#report-year').classList.toggle('hidden', !isYear);
+  if (isYear) { renderYearChart(); return; }
   renderMonthInputs();
   renderCategoryChart();
-  renderYearChart();
 }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-rview]');
+  if (!b) return;
+  setPref('reportView', b.dataset.rview);
+  hideTip();
+  renderReport();
+});
 
 // グラフの種類（端末ごとの表示設定。家計簿データとは別に保存）
 const PREF_KEY = 'kakeibo.prefs';
 const prefs = (() => {
-  const def = { catChart: 'bar', yearChart: 'bar', historyView: 'list' };
+  const def = { catChart: 'bar', yearChart: 'bar', historyView: 'list', reportView: 'category' };
   try { return { ...def, ...JSON.parse(localStorage.getItem(PREF_KEY)) }; } catch { return def; }
 })();
 function setPref(key, value) {

@@ -89,12 +89,16 @@
 
     <!-- レポート -->
     <section id="view-report" class="view">
-      <div class="month-nav">
+      <div class="seg report-seg" role="tablist" aria-label="レポートの種類">
+        <button type="button" role="tab" data-rview="category">カテゴリ別の支出</button>
+        <button type="button" role="tab" data-rview="year">月別の収入と支出</button>
+      </div>
+      <div class="month-nav" id="report-month-nav">
         <button type="button" data-month-shift="-1" aria-label="前の月">◀</button>
         <input type="month" class="month-input">
         <button type="button" data-month-shift="1" aria-label="次の月">▶</button>
       </div>
-      <div class="card">
+      <div class="card" id="report-category">
         <div class="card-head">
           <h2>カテゴリ別の支出</h2>
           <select id="cat-chart-type" class="chart-type" aria-label="グラフの種類">
@@ -105,7 +109,7 @@
         <div id="cat-chart"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="report-year">
         <div class="card-head">
           <h2>月別の収入と支出</h2>
           <div class="year-nav">
