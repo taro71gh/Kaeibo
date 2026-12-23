@@ -13,6 +13,7 @@
 | `public/` | アプリ本体（GitHub Pages で公開される部分） |
 | `server.js` / `start.bat` | PC で動作確認するための簡易サーバー |
 | `.github/workflows/pages.yml` | `main` に push すると `public/` を GitHub Pages に公開 |
+| `docs/spec.md` | 仕様書（画面・機能・データの仕様と変更履歴） |
 
 ## PCでの動作確認
 
