@@ -393,11 +393,9 @@ function renderReport() {
   const isYear = prefs.reportView === 'year';
   $$('[data-rview]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rview === prefs.reportView)));
   $('#report-category').classList.toggle('hidden', isYear);
-  $('#report-month-nav').classList.toggle('hidden', isYear); // 月別の方は年の切り替えを使う
   $('#report-year').classList.toggle('hidden', !isYear);
-  if (isYear) { renderYearChart(); return; }
-  renderMonthInputs();
-  renderCategoryChart();
+  renderMonthInputs(); // 年月選択はどちらでも表示（月別は選んでいる月の年を表示）
+  if (isYear) renderYearChart(); else renderCategoryChart();
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-rview]');
@@ -531,6 +529,7 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.chart'
 addEventListener('scroll', hideTip, { passive: true });
 
 function renderYearChart() {
+  state.year = Number(state.month.slice(0, 4)); // 年月選択で選んでいる月の年
   $('#year-label').textContent = state.year + '年';
   const months = Array.from({ length: 12 }, (_, i) => {
     const key = `${state.year}-${pad(i + 1)}`;
@@ -574,7 +573,8 @@ function renderYearChart() {
   });
   svg += '</g>';
   months.forEach((mo, i) => {
-    svg += `<rect class="hit" data-i="${i}" x="${L + slot * i}" y="${T}" width="${slot}" height="${ph}"/>`;
+    const cur = `${state.year}-${pad(i + 1)}` === state.month ? ' cur' : ''; // 選んでいる月の列を薄く色付け
+    svg += `<rect class="hit${cur}" data-i="${i}" x="${L + slot * i}" y="${T}" width="${slot}" height="${ph}"/>`;
   });
   if (prefs.yearChart === 'line') {
     // 未来の月は線を引かない（0円に落ちて見えるのを防ぐ）
@@ -604,7 +604,7 @@ function renderYearChart() {
     const r = svgEl.getBoundingClientRect();
     const x = ((ev.clientX - r.left) / r.width) * W;
     const i = Math.floor((x - L) / slot);
-    if (i < 0 || i > 11) { hideTip(); return; }
+    if (!(i >= 0 && i <= 11)) { hideTip(); return; } // 範囲外や非表示（幅0でNaN）のときは何もしない
     const mo = months[i];
     $$('.year-chart .hit').forEach((h) => h.classList.toggle('on', Number(h.dataset.i) === i));
     const cx = r.left + ((L + slot * i + slot / 2) / W) * r.width;
@@ -626,8 +626,9 @@ function niceStep(x) {
 function shortYen(v) {
   return v >= 10000 ? (v / 10000).toLocaleString('ja-JP') + '万' : v.toLocaleString('ja-JP');
 }
-$('#prev-year').addEventListener('click', () => { state.year--; hideTip(); renderYearChart(); });
-$('#next-year').addEventListener('click', () => { state.year++; hideTip(); renderYearChart(); });
+// 年の ◀▶ は年月選択ごと1年動かす
+$('#prev-year').addEventListener('click', () => { hideTip(); setMonth(shiftYm(state.month, -12)); });
+$('#next-year').addEventListener('click', () => { hideTip(); setMonth(shiftYm(state.month, 12)); });
 
 // ================= 目標 =================
 function goalFor(month) {

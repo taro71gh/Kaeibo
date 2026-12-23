@@ -303,6 +303,7 @@ select.chart-type { width: auto; padding: 5px 8px; font-size: 14px; }
 .year-chart .b-income { fill: var(--income); }
 .year-chart .b-expense { fill: var(--expense); }
 .year-chart .hit { fill: transparent; }
+.year-chart .hit.cur { fill: var(--accent); fill-opacity: 0.08; }
 .year-chart .hit.on { fill: var(--text); fill-opacity: 0.06; }
 details { margin-top: 12px; }
 summary { cursor: pointer; color: var(--text-2); font-size: 14px; }
