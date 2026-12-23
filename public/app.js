@@ -115,6 +115,7 @@ function render() {
   renderOverBadge();
   if (state.view === 'input') renderInput();
   if (state.view === 'history') renderHistory();
+  if (state.view === 'goal') { renderMonthInputs(); renderGoalCard(); }
   if (state.view === 'report') renderReport();
   if (state.view === 'settings') renderSettings();
 }
@@ -301,8 +302,6 @@ function renderHistory() {
   $('#sum-expense').textContent = yen(expense);
   $('#sum-balance').textContent = signedYen(income - expense);
   $('#sum-balance').className = 'value ' + (income - expense < 0 ? 'minus' : income - expense > 0 ? 'plus' : '');
-  renderGoalCard();
-
   const isCal = prefs.historyView === 'calendar';
   $$('[data-hview]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.hview === prefs.historyView)));
   $('#history-list').classList.toggle('hidden', isCal);
@@ -680,12 +679,12 @@ function goalChecks(month) {
 }
 const hasOver = (month) => goalChecks(month).some((c) => c.spent > c.goal);
 
-// 今月どれかの目標を超えていたら、下のタブの「履歴」に赤い印
+// 今月どれかの目標を超えていたら、下のタブの「目標」に赤い印
 function renderOverBadge() {
   const over = hasOver(today().slice(0, 7));
-  const tab = $('.tab[data-view="history"]');
+  const tab = $('.tab[data-view="goal"]');
   tab.classList.toggle('alert', over);
-  tab.setAttribute('aria-label', over ? '履歴（今月の目標オーバーあり）' : '履歴');
+  tab.setAttribute('aria-label', over ? '目標（今月の目標オーバーあり）' : '目標');
 }
 
 function expenseGoalHtml(expense, goal, month) {
@@ -796,7 +795,7 @@ function renderGoalMini() {
     </div>
     ${meterHtml(expense, g.expense)}`;
 }
-$('#goal-mini').addEventListener('click', () => { state.month = today().slice(0, 7); showView('history'); });
+$('#goal-mini').addEventListener('click', () => { state.month = today().slice(0, 7); showView('goal'); });
 
 document.addEventListener('click', (e) => {
   if (e.target.closest('#goal-edit')) { state.goalEditing = true; renderGoalCard(); $('#goal-form [name=expense]').focus(); }

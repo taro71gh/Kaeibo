@@ -69,13 +69,22 @@
         <div class="stat"><span class="label">支出</span><span id="sum-expense" class="value"></span></div>
         <div class="stat"><span class="label">収支</span><span id="sum-balance" class="value"></span></div>
       </div>
-      <div id="goal-card" class="card goal-card"></div>
       <div class="seg" role="tablist" aria-label="表示方法">
         <button type="button" role="tab" data-hview="list">一覧</button>
         <button type="button" role="tab" data-hview="calendar">カレンダー</button>
       </div>
       <div id="history-list"></div>
       <div id="calendar" class="hidden"></div>
+    </section>
+
+    <!-- 目標 -->
+    <section id="view-goal" class="view">
+      <div class="month-nav">
+        <button type="button" data-month-shift="-1" aria-label="前の月">◀</button>
+        <input type="month" class="month-input">
+        <button type="button" data-month-shift="1" aria-label="次の月">▶</button>
+      </div>
+      <div id="goal-card" class="card goal-card"></div>
     </section>
 
     <!-- レポート -->
@@ -165,6 +174,7 @@
   <nav class="tabbar">
     <button type="button" class="tab active" data-view="input"><span class="ico">＋</span>入力</button>
     <button type="button" class="tab" data-view="history"><span class="ico">≡</span>履歴</button>
+    <button type="button" class="tab" data-view="goal"><span class="ico">◎</span>目標</button>
     <button type="button" class="tab" data-view="report"><span class="ico">▥</span>レポート</button>
     <button type="button" class="tab" data-view="settings"><span class="ico">⚙</span>設定</button>
   </nav>
