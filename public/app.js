@@ -21,7 +21,7 @@ function defaultData() {
   ['食費', '日用品', '住居費', '水道光熱費', '通信費', '交通費', '医療費', '娯楽', '衣服', '交際費', 'その他']
     .forEach((name) => cats.push({ id: newId(), name, type: 'expense' }));
   ['給与', '賞与', '副収入', 'その他'].forEach((name) => cats.push({ id: newId(), name, type: 'income' }));
-  return { version: 1, categories: cats, transactions: [], goals: [], lastBackupAt: null, lastChangeAt: null };
+  return { version: 1, categories: cats, transactions: [], goals: [], recurring: [], lastBackupAt: null, lastChangeAt: null };
 }
 
 // 目標：{ from: 'YYYY-MM', expense: 整数|null, saving: 整数|null }
@@ -32,6 +32,12 @@ const isValidGoal = (g) => g && /^\d{4}-\d{2}$/.test(g.from)
   && [g.expense, g.saving].every((v) => v === null || isAmount(v))
   && (g.cats === undefined || (g.cats && typeof g.cats === 'object' && Object.values(g.cats).every(isAmount)));
 const cleanGoals = (goals) => (Array.isArray(goals) ? goals.filter(isValidGoal) : []);
+
+// 固定費（毎月の自動入力）：{ id, type, categoryId, amount, day: 1〜31（31=月末）, memo, lastApplied: 'YYYY-MM'（記録済みの最後の月） }
+const isValidRule = (r) => r && typeof r.id === 'string' && (r.type === 'expense' || r.type === 'income')
+  && typeof r.categoryId === 'string' && Number.isInteger(r.amount) && r.amount > 0
+  && Number.isInteger(r.day) && r.day >= 1 && r.day <= 31 && /^\d{4}-\d{2}$/.test(r.lastApplied);
+const cleanRecurring = (list) => (Array.isArray(list) ? list.filter(isValidRule).map((r) => ({ ...r, memo: String(r.memo || '') })) : []);
 
 function isValidData(d) {
   return d && Array.isArray(d.categories) && Array.isArray(d.transactions)
@@ -44,7 +50,7 @@ function isValidData(d) {
 function loadData() {
   try {
     const d = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (isValidData(d)) { d.goals = cleanGoals(d.goals); return d; }
+    if (isValidData(d)) { d.goals = cleanGoals(d.goals); d.recurring = cleanRecurring(d.recurring); return d; }
   } catch { /* 初回または破損時は既定値 */ }
   return defaultData();
 }
@@ -114,7 +120,7 @@ function render() {
 }
 
 function txRow(t, showDate) {
-  const sub = [showDate ? fmtDate(t.date) : '', t.memo].filter(Boolean).join('　');
+  const sub = [t.recurringId ? '固定費' : '', showDate ? fmtDate(t.date) : '', t.memo].filter(Boolean).join('　');
   return `<li data-tx="${t.id}">
     <span class="dot ${t.type}"></span>
     <div class="main"><div class="cat">${esc(catName(t.categoryId))}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
@@ -834,7 +840,146 @@ function renderSettings() {
     }).join('');
   }
   $('#storage-info').textContent = `記録 ${data.transactions.length} 件`;
+  renderRecurring();
 }
+
+// ---- 固定費（毎月の自動入力） ----
+const ymOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+const shiftYm = (m, n) => { const [y, mo] = m.split('-').map(Number); return ymOf(new Date(y, mo - 1 + n, 1)); };
+// その月の記録日（31日などがない月は月末）
+const ruleDate = (m, day) => { const [y, mo] = m.split('-').map(Number); return `${m}-${pad(Math.min(day, new Date(y, mo, 0).getDate()))}`; };
+const everyLabel = (day) => (day === 31 ? '毎月末' : `毎月${day}日`);
+
+// 記録日を過ぎた月の分を記録する（アプリを開いたときなどに実行。開かなかった月の分もまとめて）
+function applyRecurring() {
+  const added = [];
+  const nowYm = today().slice(0, 7);
+  for (const r of data.recurring) {
+    for (let m = shiftYm(r.lastApplied, 1); m <= nowYm; m = shiftYm(m, 1)) {
+      const date = ruleDate(m, r.day);
+      if (date > today()) break;
+      const t = { id: newId(), type: r.type, amount: r.amount, categoryId: r.categoryId, date, memo: r.memo, recurringId: r.id, createdAt: Date.now() + added.length };
+      data.transactions.push(t);
+      added.push(t);
+      r.lastApplied = m;
+    }
+  }
+  if (!added.length) return;
+  saveData();
+  const names = added.slice(0, 3).map((t) => `${catName(t.categoryId)} ${yen(t.amount)}`).join('、');
+  toast(`固定費を${added.length}件記録しました\n${names}${added.length > 3 ? ' ほか' : ''}`);
+}
+
+function renderRecurring() {
+  const el = $('#recur-body');
+  if (state.recurEditing) { el.innerHTML = recurFormHtml(); return; }
+  const rules = [...data.recurring].sort((a, b) => a.day - b.day);
+  el.innerHTML = (rules.length
+    ? `<ul class="recur-list">${rules.map((r) => `
+        <li>
+          <div class="main"><div>${esc(catName(r.categoryId))}${r.memo ? ` <span class="muted">${esc(r.memo)}</span>` : ''}</div>
+            <div class="sub">${everyLabel(r.day)}</div></div>
+          <span class="amt ${r.type}">${r.type === 'income' ? '+' : '−'}${yen(r.amount)}</span>
+          <button type="button" class="small" data-recur-edit="${r.id}">編集</button>
+        </li>`).join('')}</ul>`
+    : '<p class="muted">家賃やスマホ代、サブスクなどを登録すると、毎月決まった日に自動で記録されます。</p>')
+    + '<button type="button" class="block" data-recur-edit="new">＋ 固定費を追加</button>';
+}
+
+function recurFormHtml() {
+  const isNew = state.recurEditing === 'new';
+  const r = isNew ? { type: 'expense', categoryId: '', amount: '', day: new Date().getDate(), memo: '' } : data.recurring.find((x) => x.id === state.recurEditing);
+  const catOptions = (type) => catsOf(type).map((c) => `<option value="${c.id}" ${c.id === r.categoryId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  const days = Array.from({ length: 31 }, (_, i) => i + 1)
+    .map((d) => `<option value="${d}" ${d === r.day ? 'selected' : ''}>${d === 31 ? '31日（月末）' : d + '日'}</option>`).join('');
+  return `<form id="recur-form" class="recur-form" autocomplete="off">
+      <div class="type-toggle" role="radiogroup" aria-label="種別">
+        <label><input type="radio" name="rtype" value="expense" ${r.type === 'expense' ? 'checked' : ''}><span>支出</span></label>
+        <label><input type="radio" name="rtype" value="income" ${r.type === 'income' ? 'checked' : ''}><span>収入</span></label>
+      </div>
+      <div class="row2">
+        <label class="field">カテゴリ<select name="category" required>${catOptions(r.type)}</select></label>
+        <label class="field">金額（円）<input class="amount-input" name="amount" inputmode="numeric" required value="${r.amount ? r.amount.toLocaleString('ja-JP') : ''}"></label>
+      </div>
+      <div class="row2">
+        <label class="field">毎月の日<select name="day">${days}</select></label>
+        <label class="field">メモ<input type="text" name="memo" maxlength="200" placeholder="任意（例：家賃）" value="${esc(r.memo)}"></label>
+      </div>
+      ${isNew ? '<label class="check hidden" id="recur-now-wrap"><input type="checkbox" name="applyNow" checked> <span id="recur-now-label"></span></label>' : ''}
+      <p class="muted">${isNew ? '' : '変更はこれから記録される分に反映されます。すでに記録された分は変わりません。'}31日がない月は月末に記録します。</p>
+      <div class="edit-actions">
+        <button type="button" id="recur-cancel">やめる</button>
+        <button type="submit" class="primary">${isNew ? '登録' : '保存'}</button>
+      </div>
+      ${isNew ? '' : '<button type="button" class="block danger" id="recur-delete">この固定費を削除</button>'}
+    </form>`;
+}
+
+// 新規登録で、今月の記録日がもう過ぎているときだけ「今月分も記録する」を出す
+function updateRecurNow() {
+  const f = $('#recur-form');
+  const wrap = $('#recur-now-wrap');
+  if (!f || !wrap) return;
+  const date = ruleDate(today().slice(0, 7), Number(f.day.value));
+  const passed = date <= today();
+  wrap.classList.toggle('hidden', !passed);
+  $('#recur-now-label').textContent = `今月分（${fmtDate(date)}）もすぐ記録する`;
+}
+
+document.addEventListener('click', (e) => {
+  const edit = e.target.closest('[data-recur-edit]');
+  if (edit) { state.recurEditing = edit.dataset.recurEdit; renderRecurring(); updateRecurNow(); return; }
+  if (e.target.closest('#recur-cancel')) { state.recurEditing = null; renderRecurring(); return; }
+  if (e.target.closest('#recur-delete')) {
+    const r = data.recurring.find((x) => x.id === state.recurEditing);
+    if (!r || !confirm(`固定費「${catName(r.categoryId)} ${yen(r.amount)}（${everyLabel(r.day)}）」を削除しますか？\nすでに記録された分は残ります。`)) return;
+    data.recurring = data.recurring.filter((x) => x.id !== r.id);
+    saveData();
+    state.recurEditing = null;
+    toast('固定費を削除しました');
+    renderSettings();
+  }
+});
+document.addEventListener('change', (e) => {
+  const f = e.target.closest('#recur-form');
+  if (!f) return;
+  if (e.target.name === 'rtype') {
+    f.category.innerHTML = catsOf(e.target.value).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  }
+  if (e.target.name === 'day') updateRecurNow();
+});
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'recur-form') return;
+  e.preventDefault();
+  const f = e.target;
+  const type = f.rtype.value;
+  const amount = Number(f.amount.value.replace(/\D/g, ''));
+  const categoryId = f.category.value;
+  const day = Number(f.day.value);
+  const memo = f.memo.value.trim().slice(0, 200);
+  if (!amount) { toast('金額を入力してください'); return; }
+  if (!catById(categoryId)) { toast('カテゴリを選んでください'); return; }
+
+  if (state.recurEditing === 'new') {
+    const nowYm = today().slice(0, 7);
+    const passed = ruleDate(nowYm, day) <= today();
+    // 今月分を記録するなら「先月まで記録済み」、しないなら「今月まで記録済み」として登録
+    const applyNow = passed && f.applyNow?.checked;
+    const lastApplied = passed && !applyNow ? nowYm : shiftYm(nowYm, -1);
+    data.recurring.push({ id: newId(), type, categoryId, amount, day, memo, lastApplied });
+    saveData();
+    state.recurEditing = null;
+    toast(`固定費を登録しました（${everyLabel(day)}）`);
+    applyRecurring();
+  } else {
+    const r = data.recurring.find((x) => x.id === state.recurEditing);
+    if (r) Object.assign(r, { type, categoryId, amount, day, memo });
+    saveData();
+    state.recurEditing = null;
+    toast('固定費を保存しました');
+  }
+  render();
+});
 
 $('#cat-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -855,6 +1000,7 @@ document.addEventListener('click', (e) => {
   const c = catById(b.dataset.delCat);
   if (!c) return;
   if (data.transactions.some((t) => t.categoryId === c.id)) { toast('使用中のカテゴリは削除できません'); return; }
+  if (data.recurring.some((r) => r.categoryId === c.id)) { toast('固定費で使っているカテゴリは削除できません'); return; }
   if (!confirm(`カテゴリ「${c.name}」を削除しますか？`)) return;
   data.categories = data.categories.filter((x) => x.id !== c.id);
   saveData();
@@ -888,7 +1034,7 @@ async function shareOrDownload(content, filename, mime) {
 async function backup() {
   const payload = {
     app: 'kakeibo', version: 1, exportedAt: new Date().toISOString(),
-    categories: data.categories, transactions: data.transactions, goals: data.goals,
+    categories: data.categories, transactions: data.transactions, goals: data.goals, recurring: data.recurring,
   };
   const ok = await shareOrDownload(JSON.stringify(payload), `kakeibo-backup-${today()}.json`, 'application/json');
   if (!ok) return;
@@ -917,10 +1063,11 @@ $('#restore-file').addEventListener('change', async (e) => {
   if (d?.app !== 'kakeibo' || !isValidData(d)) { toast('家計簿のバックアップファイルではありません'); return; }
   const when = d.exportedAt ? new Date(d.exportedAt).toLocaleString('ja-JP') : '不明';
   if (!confirm(`バックアップ（${when}・${d.transactions.length}件）で、今のデータ（${data.transactions.length}件）を置き換えます。よろしいですか？`)) return;
-  data = { version: 1, categories: d.categories, transactions: d.transactions, goals: cleanGoals(d.goals), lastBackupAt: Date.now(), lastChangeAt: Date.now() - 1 };
+  data = { version: 1, categories: d.categories, transactions: d.transactions, goals: cleanGoals(d.goals), recurring: cleanRecurring(d.recurring), lastBackupAt: Date.now(), lastChangeAt: Date.now() - 1 };
   saveData({ changed: false });
   resetForm();
   toast('復元しました');
+  applyRecurring(); // バックアップ以降に記録日を過ぎた固定費があれば記録
   render();
 });
 
@@ -942,10 +1089,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || today() === shownDay) return;
   shownDay = today();
   if (!state.editingId) form.date.value = shownDay;
+  applyRecurring();
   render();
 });
 
 form.date.value = today();
+applyRecurring();
 render();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

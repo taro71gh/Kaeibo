@@ -326,6 +326,24 @@ th { font-size: 12px; color: var(--text-2); font-weight: 500; }
 .cat-list li { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .cat-list .count { color: var(--text-2); font-size: 12px; margin-left: 8px; }
 
+/* ---- 固定費 ---- */
+.recur-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.recur-list li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.recur-list .main { flex: 1; min-width: 0; font-size: 15px; }
+.recur-list .main .muted { font-size: 13px; }
+.recur-list .sub { font-size: 12px; color: var(--text-2); }
+.recur-list .amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.recur-list .amt.income { color: var(--income-text); }
+.recur-list .amt.expense { color: var(--expense-text); }
+.recur-form { display: grid; gap: 12px; }
+.recur-form .type-toggle { justify-self: start; }
+.recur-form .row2 { margin-bottom: 0; }
+.recur-form .muted { margin: 0; }
+.recur-form .edit-actions { margin-top: 0; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.check input { width: 20px; height: 20px; margin: 0; }
+button.block.danger { margin-top: 4px; }
+
 /* ---- タブバー ---- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
