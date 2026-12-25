@@ -94,8 +94,9 @@
         <button type="button" data-month-shift="1" aria-label="次の月">▶</button>
       </div>
       <div class="seg report-seg" role="tablist" aria-label="レポートの種類">
-        <button type="button" role="tab" data-rview="category">カテゴリ別の支出</button>
-        <button type="button" role="tab" data-rview="year">月別の収入と支出</button>
+        <button type="button" role="tab" data-rview="category">カテゴリ別</button>
+        <button type="button" role="tab" data-rview="year">月別</button>
+        <button type="button" role="tab" data-rview="period">期間の合計</button>
       </div>
       <div class="card" id="report-category">
         <div class="card-head">
@@ -136,6 +137,24 @@
           </table>
         </details>
       </div>
+
+      <div class="card" id="report-period">
+        <div class="card-head">
+          <h2>期間の合計</h2>
+          <button type="button" class="small" id="period-reset">1年間に戻す</button>
+        </div>
+        <div class="period-range">
+          <input type="month" id="period-from" aria-label="期間の開始月">
+          <span>〜</span>
+          <input type="month" id="period-to" aria-label="期間の終了月">
+        </div>
+        <div class="period-nav">
+          <button type="button" class="small" data-period-shift="-1" aria-label="前の期間">◀ 前</button>
+          <span id="period-length" class="muted"></span>
+          <button type="button" class="small" data-period-shift="1" aria-label="次の期間">次 ▶</button>
+        </div>
+        <div id="period-body"></div>
+      </div>
     </section>
 
     <!-- 設定 -->
@@ -168,6 +187,12 @@
         </form>
         <h3>支出</h3><ul id="cat-list-expense" class="cat-list"></ul>
         <h3>収入</h3><ul id="cat-list-income" class="cat-list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>1年の開始月</h2>
+        <p class="muted">レポートの「期間の合計」で、最初に表示する1年間の始まりの月です（例：4月にすると4月〜翌年3月）。</p>
+        <select id="year-start" aria-label="1年の開始月"></select>
       </div>
 
       <p class="muted center" id="storage-info"></p>

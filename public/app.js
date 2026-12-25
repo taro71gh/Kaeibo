@@ -21,7 +21,7 @@ function defaultData() {
   ['食費', '日用品', '住居費', '水道光熱費', '通信費', '交通費', '医療費', '娯楽', '衣服', '交際費', 'その他']
     .forEach((name) => cats.push({ id: newId(), name, type: 'expense' }));
   ['給与', '賞与', '副収入', 'その他'].forEach((name) => cats.push({ id: newId(), name, type: 'income' }));
-  return { version: 1, categories: cats, transactions: [], goals: [], recurring: [], lastBackupAt: null, lastChangeAt: null };
+  return { version: 1, categories: cats, transactions: [], goals: [], recurring: [], yearStartMonth: 1, lastBackupAt: null, lastChangeAt: null };
 }
 
 // 目標：{ from: 'YYYY-MM', expense: 整数|null, saving: 整数|null }
@@ -47,10 +47,13 @@ function isValidData(d) {
       && Number.isInteger(t.amount) && t.amount > 0);
 }
 
+// 1年の開始月（1〜12）。設定がない古いデータは 1月
+const cleanYearStart = (v) => (Number.isInteger(v) && v >= 1 && v <= 12 ? v : 1);
+
 function loadData() {
   try {
     const d = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (isValidData(d)) { d.goals = cleanGoals(d.goals); d.recurring = cleanRecurring(d.recurring); return d; }
+    if (isValidData(d)) { d.goals = cleanGoals(d.goals); d.recurring = cleanRecurring(d.recurring); d.yearStartMonth = cleanYearStart(d.yearStartMonth); return d; }
   } catch { /* 初回または破損時は既定値 */ }
   return defaultData();
 }
@@ -89,6 +92,7 @@ const state = {
   editingId: null,
   goalEditing: false,
   catEditingId: null, // 設定で名前を変更中のカテゴリ
+  period: null, // レポート「期間の合計」で選んだ期間 { from, to }。null なら年月選択の月を含む1年間
 };
 
 // ================= 共通UI =================
@@ -284,7 +288,7 @@ function monthTx(month) {
 }
 
 function renderMonthInputs() { $$('.month-input').forEach((i) => { i.value = state.month; }); }
-function setMonth(m) { state.month = m; state.goalEditing = false; render(); }
+function setMonth(m) { state.month = m; state.goalEditing = false; state.period = null; render(); }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-month-shift]');
   if (!b) return;
@@ -389,15 +393,86 @@ document.addEventListener('click', (e) => {
 });
 
 // ================= レポート =================
-// レポート内の切り替え：カテゴリ別の支出（月ごと）／月別の収入と支出（年ごと）
+// レポート内の切り替え：カテゴリ別の支出（月ごと）／月別の収入と支出（年ごと）／期間の合計
 function renderReport() {
-  const isYear = prefs.reportView === 'year';
-  $$('[data-rview]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rview === prefs.reportView)));
-  $('#report-category').classList.toggle('hidden', isYear);
-  $('#report-year').classList.toggle('hidden', !isYear);
-  renderMonthInputs(); // 年月選択はどちらでも表示（月別は選んでいる月の年を表示）
-  if (isYear) renderYearChart(); else renderCategoryChart();
+  const view = ['category', 'year', 'period'].includes(prefs.reportView) ? prefs.reportView : 'category';
+  $$('[data-rview]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rview === view)));
+  $('#report-category').classList.toggle('hidden', view !== 'category');
+  $('#report-year').classList.toggle('hidden', view !== 'year');
+  $('#report-period').classList.toggle('hidden', view !== 'period');
+  renderMonthInputs(); // 年月選択はどれでも表示（月別・期間は選んでいる月を含む年を表示）
+  if (view === 'year') renderYearChart();
+  else if (view === 'period') renderPeriod();
+  else renderCategoryChart();
 }
+
+// ---- 期間の合計 ----
+// 期間を選んでいないときは、年月選択の月を含む「1年間」（設定の1年の開始月から12か月）
+function defaultPeriod() {
+  const s = data.yearStartMonth || 1;
+  const [y, m] = state.month.split('-').map(Number);
+  const from = `${m >= s ? y : y - 1}-${pad(s)}`;
+  return { from, to: shiftYm(from, 11) };
+}
+const currentPeriod = () => state.period || defaultPeriod();
+const monthsBetween = (from, to) => {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  return (ty - fy) * 12 + (tm - fm) + 1;
+};
+
+function renderPeriod() {
+  const { from, to } = currentPeriod();
+  $('#period-from').value = from;
+  $('#period-to').value = to;
+  const isDefault = !state.period;
+  $('#period-reset').classList.toggle('hidden', isDefault);
+  const body = $('#period-body');
+  const n = monthsBetween(from, to);
+  if (n < 1) {
+    $('#period-length').textContent = '';
+    body.innerHTML = '<p class="bad">開始の月は、終了の月より前にしてください。</p>';
+    return;
+  }
+  $('#period-length').textContent = `${n}か月${isDefault ? `（1年の開始月：${data.yearStartMonth || 1}月）` : ''}`;
+  let income = 0;
+  let expense = 0;
+  for (const t of data.transactions) {
+    const ym = t.date.slice(0, 7);
+    if (ym < from || ym > to) continue;
+    if (t.type === 'income') income += t.amount; else expense += t.amount;
+  }
+  const bal = income - expense;
+  // 月平均は、まだ来ていない月を除いた月数で割る
+  const thisMonth = today().slice(0, 7);
+  const nAvg = monthsBetween(from, to < thisMonth ? to : thisMonth);
+  const avg = nAvg < 1 ? ''
+    : `<p class="muted period-avg">月平均${nAvg < n ? `（今月までの${nAvg}か月）` : ''}：収入 ${yen(Math.round(income / nAvg))}　支出 ${yen(Math.round(expense / nAvg))}</p>`;
+  body.innerHTML = `
+    <div class="period-row"><span>総収入</span><strong class="income-text">${yen(income)}</strong></div>
+    <div class="period-row"><span>総支出</span><strong class="expense-text">${yen(expense)}</strong></div>
+    <div class="period-row total"><span>収支</span><strong class="${bal < 0 ? 'expense-text' : 'income-text'}">${bal > 0 ? '+' : ''}${signedYen(bal)}</strong></div>
+    ${avg}`;
+}
+for (const id of ['period-from', 'period-to']) {
+  $(`#${id}`).addEventListener('change', () => {
+    const cur = currentPeriod();
+    const v = $(`#${id}`).value;
+    if (!v) { renderPeriod(); return; }
+    state.period = id === 'period-from' ? { from: v, to: cur.to } : { from: cur.from, to: v };
+    renderPeriod();
+  });
+}
+// 前／次の期間：同じ長さだけずらす
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-period-shift]');
+  if (!b) return;
+  const { from, to } = currentPeriod();
+  const n = Math.max(1, monthsBetween(from, to)) * Number(b.dataset.periodShift);
+  state.period = { from: shiftYm(from, n), to: shiftYm(to, n) };
+  renderPeriod();
+});
+$('#period-reset').addEventListener('click', () => { state.period = null; renderPeriod(); });
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-rview]');
   if (!b) return;
@@ -831,6 +906,7 @@ function renderSettings() {
           aria-label="${esc(c.name)}を削除${used || inRecur ? '（使用中のため削除できません）' : ''}">削除</button></li>`;
     }).join('');
   }
+  $('#year-start').value = String(data.yearStartMonth || 1);
   $('#storage-info').textContent = `記録 ${data.transactions.length} 件`;
   renderRecurring();
 }
@@ -984,6 +1060,15 @@ $('#cat-form').addEventListener('submit', (e) => {
   saveData();
   f.name.value = '';
   renderSettings();
+});
+
+// ---- 1年の開始月 ----
+$('#year-start').innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}月${i === 0 ? '（1月〜12月）' : `（${i + 1}月〜翌年${i}月）`}</option>`).join('');
+$('#year-start').addEventListener('change', (e) => {
+  data.yearStartMonth = cleanYearStart(Number(e.target.value));
+  saveData();
+  state.period = null;
+  toast(`1年の開始月を${data.yearStartMonth}月にしました`);
 });
 
 // ---- カテゴリの名前の変更 ----
@@ -1163,6 +1248,7 @@ async function backup() {
   const payload = {
     app: 'kakeibo', version: 1, exportedAt: new Date().toISOString(),
     categories: data.categories, transactions: data.transactions, goals: data.goals, recurring: data.recurring,
+    yearStartMonth: data.yearStartMonth,
   };
   const ok = await shareOrDownload(JSON.stringify(payload), `kakeibo-backup-${today()}.json`, 'application/json');
   if (!ok) return;
@@ -1191,8 +1277,9 @@ $('#restore-file').addEventListener('change', async (e) => {
   if (d?.app !== 'kakeibo' || !isValidData(d)) { toast('家計簿のバックアップファイルではありません'); return; }
   const when = d.exportedAt ? new Date(d.exportedAt).toLocaleString('ja-JP') : '不明';
   if (!confirm(`バックアップ（${when}・${d.transactions.length}件）で、今のデータ（${data.transactions.length}件）を置き換えます。よろしいですか？`)) return;
-  data = { version: 1, categories: d.categories, transactions: d.transactions, goals: cleanGoals(d.goals), recurring: cleanRecurring(d.recurring), lastBackupAt: Date.now(), lastChangeAt: Date.now() - 1 };
+  data = { version: 1, categories: d.categories, transactions: d.transactions, goals: cleanGoals(d.goals), recurring: cleanRecurring(d.recurring), yearStartMonth: cleanYearStart(d.yearStartMonth), lastBackupAt: Date.now(), lastChangeAt: Date.now() - 1 };
   saveData({ changed: false });
+  state.period = null;
   resetForm();
   toast('復元しました');
   applyRecurring(); // バックアップ以降に記録日を過ぎた固定費があれば記録
