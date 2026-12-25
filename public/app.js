@@ -88,6 +88,7 @@ const state = {
   selectedCat: { expense: null, income: null },
   editingId: null,
   goalEditing: false,
+  catEditingId: null, // 設定で名前を変更中のカテゴリ
 };
 
 // ================= 共通UI =================
@@ -848,13 +849,24 @@ function renderSettings() {
   for (const type of ['expense', 'income']) {
     $(`#cat-list-${type}`).innerHTML = catsOf(type).map((c) => {
       const used = data.transactions.filter((t) => t.categoryId === c.id).length;
+      const inRecur = data.recurring.some((r) => r.categoryId === c.id);
       const pinned = isOther(c.name); // 「その他」は最後に固定なので動かさない
+      if (c.id === state.catEditingId) {
+        return `<li data-cat-id="${c.id}" ${pinned ? 'data-pinned' : ''} class="editing">
+          <form class="cat-rename" data-rename-cat="${c.id}">
+            <input type="text" name="name" value="${esc(c.name)}" maxlength="20" required aria-label="新しいカテゴリ名" enterkeyhint="done">
+            <button type="submit" class="small primary">保存</button>
+            <button type="button" class="small" data-rename-cancel>やめる</button>
+          </form></li>`;
+      }
       const handle = pinned
         ? '<span class="drag-spacer" aria-hidden="true"></span>'
         : `<button type="button" class="drag-handle" aria-label="${esc(c.name)}の並び順を変える（ドラッグ、または上下キー）">
              <svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.6"/><circle cx="9" cy="4" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="16" r="1.6"/><circle cx="9" cy="16" r="1.6"/></svg></button>`;
-      return `<li data-cat-id="${c.id}" ${pinned ? 'data-pinned' : ''}>${handle}<span class="cat-name">${esc(c.name)}<span class="count">${used ? used + '件' : ''}</span></span>
-        <button type="button" class="small danger" data-del-cat="${c.id}" ${used ? 'disabled' : ''}>削除</button></li>`;
+      return `<li data-cat-id="${c.id}" ${pinned ? 'data-pinned' : ''}>${handle}<span class="cat-name">${esc(c.name)}<span class="count">${[used ? used + '件' : '', inRecur ? '固定費' : ''].filter(Boolean).join('・')}</span></span>
+        ${pinned ? '' : `<button type="button" class="small" data-edit-cat="${c.id}" aria-label="${esc(c.name)}の名前を変更">変更</button>`}
+        <button type="button" class="small danger" data-del-cat="${c.id}" ${used || inRecur ? `disabled title="${used ? '記録' : '固定費'}で使っているため削除できません"` : ''}
+          aria-label="${esc(c.name)}を削除${used || inRecur ? '（使用中のため削除できません）' : ''}">削除</button></li>`;
     }).join('');
   }
   $('#storage-info').textContent = `記録 ${data.transactions.length} 件`;
@@ -1010,6 +1022,42 @@ $('#cat-form').addEventListener('submit', (e) => {
   saveData();
   f.name.value = '';
   renderSettings();
+});
+
+// ---- カテゴリの名前の変更 ----
+// ID は変えないので、記録・目標・固定費はそのまま新しい名前で表示される。「その他」は変更できない。
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-edit-cat]');
+  if (b) {
+    state.catEditingId = b.dataset.editCat;
+    renderSettings();
+    const input = $(`[data-rename-cat="${state.catEditingId}"] input`);
+    if (input) { input.focus(); input.select(); }
+    return;
+  }
+  if (e.target.closest('[data-rename-cancel]')) { state.catEditingId = null; renderSettings(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && e.target.closest?.('.cat-rename')) { state.catEditingId = null; renderSettings(); }
+});
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-rename-cat]');
+  if (!f) return;
+  e.preventDefault();
+  const c = catById(f.dataset.renameCat);
+  const name = f.name.value.trim().slice(0, 20);
+  if (!c || isOther(c.name)) return;
+  if (!name) { toast('名前を入れてください'); return; }
+  if (name === c.name) { state.catEditingId = null; renderSettings(); return; }
+  if (data.categories.some((x) => x.type === c.type && x.id !== c.id && x.name === name)) { toast('同じ名前のカテゴリがあります'); return; }
+  if (isOther(name)) { toast('「その他」という名前には変更できません'); return; }
+  const old = c.name;
+  c.name = name;
+  saveData();
+  state.catEditingId = null;
+  renderSettings();
+  renderChips();
+  toast(`「${old}」を「${name}」に変更しました`);
 });
 
 // ---- カテゴリの並べ替え ----

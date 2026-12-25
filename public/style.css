@@ -340,7 +340,14 @@ th { font-size: 12px; color: var(--text-2); font-weight: 500; }
 .cat-list li { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .cat-list .count { color: var(--text-2); font-size: 12px; margin-left: 8px; }
 .cat-list .cat-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.cat-list li > .danger { flex-shrink: 0; margin-left: 8px; }
+.cat-list li > button.small { flex-shrink: 0; margin-left: 6px; }
+/* 押せないボタンは薄く表示（使用中のカテゴリの「削除」など） */
+button:disabled { opacity: .35; cursor: not-allowed; }
+button:disabled:active { opacity: .35; }
+.cat-list li.editing { padding: 6px 0; }
+.cat-rename { display: flex; gap: 6px; align-items: center; width: 100%; }
+.cat-rename input { flex: 1; min-width: 0; height: 40px; }
+.cat-rename button { flex-shrink: 0; height: 40px; }
 /* 並べ替えのつまみ（ここを押したまま上下に動かす） */
 .drag-handle, .drag-spacer { flex-shrink: 0; width: 44px; height: 44px; margin: -6px 4px -6px -10px; }
 .drag-handle {
