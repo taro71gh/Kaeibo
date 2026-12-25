@@ -339,6 +339,11 @@ th { font-size: 12px; color: var(--text-2); font-weight: 500; }
 .cat-list { list-style: none; padding: 0; margin: 0; }
 .cat-list li { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .cat-list .count { color: var(--text-2); font-size: 12px; margin-left: 8px; }
+.cat-list .cat-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cat-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; margin-left: 8px; }
+.cat-actions .move { min-width: 40px; min-height: 36px; padding: 4px 0; font-size: 12px; }
+.cat-actions .move:disabled { opacity: .3; }
+.cat-actions .move-spacer { display: inline-block; width: 86px; } /* ▲▼ 2つ分。「その他」の行も削除ボタンの位置をそろえる */
 
 /* ---- 固定費 ---- */
 .recur-list { list-style: none; margin: 0 0 10px; padding: 0; }

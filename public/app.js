@@ -846,10 +846,18 @@ document.addEventListener('input', (e) => {
 function renderSettings() {
   $('#last-backup').textContent = data.lastBackupAt ? new Date(data.lastBackupAt).toLocaleString('ja-JP') : '未実施';
   for (const type of ['expense', 'income']) {
-    $(`#cat-list-${type}`).innerHTML = catsOf(type).map((c) => {
+    const list = catsOf(type);
+    const movable = list.filter((c) => !isOther(c.name)).length; // 「その他」は最後に固定なので動かさない
+    $(`#cat-list-${type}`).innerHTML = list.map((c, i) => {
       const used = data.transactions.filter((t) => t.categoryId === c.id).length;
-      return `<li><span>${esc(c.name)}<span class="count">${used ? used + '件' : ''}</span></span>
-        <button type="button" class="small danger" data-del-cat="${c.id}" ${used ? 'disabled' : ''}>削除</button></li>`;
+      const pinned = isOther(c.name);
+      const moves = pinned
+        ? '<span class="move-spacer" aria-hidden="true"></span>'
+        : `<button type="button" class="small move" data-move-cat="${c.id}" data-dir="-1" aria-label="${esc(c.name)}を上へ" ${i === 0 ? 'disabled' : ''}>▲</button>
+           <button type="button" class="small move" data-move-cat="${c.id}" data-dir="1" aria-label="${esc(c.name)}を下へ" ${i === movable - 1 ? 'disabled' : ''}>▼</button>`;
+      return `<li><span class="cat-name">${esc(c.name)}<span class="count">${used ? used + '件' : ''}</span></span>
+        <span class="cat-actions">${moves}
+        <button type="button" class="small danger" data-del-cat="${c.id}" ${used ? 'disabled' : ''}>削除</button></span></li>`;
     }).join('');
   }
   $('#storage-info').textContent = `記録 ${data.transactions.length} 件`;
@@ -1005,6 +1013,27 @@ $('#cat-form').addEventListener('submit', (e) => {
   saveData();
   f.name.value = '';
   renderSettings();
+});
+
+// カテゴリの並べ替え（同じ種別の中で1つ上／下と入れ替える。「その他」は最後のまま）
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-move-cat]');
+  if (!b) return;
+  const c = catById(b.dataset.moveCat);
+  if (!c || isOther(c.name)) return;
+  const list = catsOf(c.type).filter((x) => !isOther(x.name));
+  const i = list.indexOf(c);
+  const j = i + Number(b.dataset.dir);
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  const others = data.categories.filter((x) => x.type === c.type && isOther(x.name));
+  data.categories = [...data.categories.filter((x) => x.type !== c.type), ...list, ...others];
+  saveData();
+  renderSettings();
+  renderChips();
+  // 押したボタンにフォーカスを戻して、続けて押せるようにする
+  const again = $(`[data-move-cat="${c.id}"][data-dir="${b.dataset.dir}"]`);
+  if (again && !again.disabled) again.focus();
 });
 
 document.addEventListener('click', (e) => {
