@@ -717,6 +717,7 @@ function renderGoalCard() {
           </div>
           <p class="muted" id="cat-goal-sum"></p>
         </div>
+        <button type="button" class="block" id="goal-clear">すべて未設定に戻す</button>
         <p class="muted">${monthLabel(month)}から適用され、翌月以降も同じ目標が続きます。空欄にすると目標なしになります。</p>
         <div class="edit-actions">
           <button type="button" id="goal-cancel">やめる</button>
@@ -770,6 +771,12 @@ function updateCatGoalSum() {
 document.addEventListener('click', (e) => {
   if (e.target.closest('#goal-edit')) { state.goalEditing = true; renderGoalCard(); $('#goal-form [name=saving]').focus(); }
   if (e.target.closest('#goal-cancel')) { state.goalEditing = false; renderGoalCard(); }
+  // 入力欄をすべて空にするだけ。保存を押すまでは反映しない（やめるで元に戻せる）
+  if (e.target.closest('#goal-clear')) {
+    for (const i of $$('#goal-form .amount-input')) i.value = '';
+    updateCatGoalSum();
+    toast('すべて未設定にしました。「保存」で反映されます');
+  }
 });
 document.addEventListener('submit', (e) => {
   if (e.target.id !== 'goal-form') return;
