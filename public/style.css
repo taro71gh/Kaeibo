@@ -239,7 +239,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin: 0; }
 .good { color: var(--good); }
 .goal-form { display: grid; gap: 10px; }
 .goal-form .muted { margin: 0; }
-.cat-goals summary { padding: 4px 0; }
+.cat-goals-title { font-size: 14px; color: var(--text-2); }
 .cat-goal-inputs { display: grid; gap: 6px; margin-top: 8px; }
 .cat-goal-input { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 10px; font-size: 14px; }
 .cat-goal-input input { padding: 7px 10px; text-align: right; }
@@ -247,16 +247,14 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin: 0; }
 .cat-goal-list .goal-top { font-size: 13px; }
 .cat-goal { padding: 6px 0 4px; }
 .meter.thin { height: 6px; margin: 5px 0 3px; }
-.cat-goal-diff { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+/* カテゴリ別の残り：プラス（まだ使える）は緑、マイナス（超えた）は赤 */
+.cat-goal-diff { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.cat-goal-diff strong { font-size: 15px; }
+.cat-goal-diff.good { color: var(--good); }
 .cat-goal-diff.bad { color: var(--danger); }
 .cat-goal-hint { margin: -6px 0 12px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cat-goal-hint.good { color: var(--good); }
 .cat-goal-hint.bad { color: var(--danger); }
-.goal-mini {
-  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-  padding: 10px 14px 6px; margin-bottom: 12px; cursor: pointer;
-}
-.goal-mini-text { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
-.goal-mini .meter { margin: 6px 0 4px; height: 6px; }
 
 /* ---- レポート ---- */
 .bar-row { display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: 10px; padding: 6px 0; }
