@@ -245,7 +245,13 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin: 0; }
 .cat-goal-input input { padding: 7px 10px; text-align: right; }
 .cat-goals #cat-goal-sum { margin: 8px 0 0; text-align: right; }
 .cat-goal-list .goal-top { font-size: 13px; }
-.cat-goal { padding: 6px 0 4px; }
+/* カテゴリごとに薄い枠で区切り、残り額がどのカテゴリのものか分かるようにする */
+.cat-goal {
+  padding: 8px 12px 6px; margin-top: 8px; border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 4%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--text) 8%, var(--surface));
+}
+.cat-goal .meter:not(.over) { background: color-mix(in srgb, var(--text) 10%, var(--surface)); }
 .meter.thin { height: 6px; margin: 5px 0 3px; }
 /* カテゴリ別の残り：プラス（まだ使える）は緑、マイナス（超えた）は赤 */
 .cat-goal-diff { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
