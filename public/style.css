@@ -340,10 +340,22 @@ th { font-size: 12px; color: var(--text-2); font-weight: 500; }
 .cat-list li { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .cat-list .count { color: var(--text-2); font-size: 12px; margin-left: 8px; }
 .cat-list .cat-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.cat-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; margin-left: 8px; }
-.cat-actions .move { min-width: 40px; min-height: 36px; padding: 4px 0; font-size: 12px; }
-.cat-actions .move:disabled { opacity: .3; }
-.cat-actions .move-spacer { display: inline-block; width: 86px; } /* ▲▼ 2つ分。「その他」の行も削除ボタンの位置をそろえる */
+.cat-list li > .danger { flex-shrink: 0; margin-left: 8px; }
+/* 並べ替えのつまみ（ここを押したまま上下に動かす） */
+.drag-handle, .drag-spacer { flex-shrink: 0; width: 44px; height: 44px; margin: -6px 4px -6px -10px; }
+.drag-handle {
+  display: flex; align-items: center; justify-content: center; padding: 0;
+  border: none; background: none; color: var(--text-2); border-radius: 8px;
+  cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.drag-handle svg { width: 12px; height: 20px; fill: currentColor; }
+.cat-list li { background: var(--surface); position: relative; }
+.cat-list.sorting { -webkit-user-select: none; user-select: none; }
+.cat-list li.dragging {
+  z-index: 2; border-radius: 10px; border-bottom-color: transparent;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .22); outline: 2px solid var(--accent);
+}
+.cat-list li.dragging .drag-handle { color: var(--accent); cursor: grabbing; }
 
 /* ---- 固定費 ---- */
 .recur-list { list-style: none; margin: 0 0 10px; padding: 0; }

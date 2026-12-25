@@ -846,18 +846,15 @@ document.addEventListener('input', (e) => {
 function renderSettings() {
   $('#last-backup').textContent = data.lastBackupAt ? new Date(data.lastBackupAt).toLocaleString('ja-JP') : '未実施';
   for (const type of ['expense', 'income']) {
-    const list = catsOf(type);
-    const movable = list.filter((c) => !isOther(c.name)).length; // 「その他」は最後に固定なので動かさない
-    $(`#cat-list-${type}`).innerHTML = list.map((c, i) => {
+    $(`#cat-list-${type}`).innerHTML = catsOf(type).map((c) => {
       const used = data.transactions.filter((t) => t.categoryId === c.id).length;
-      const pinned = isOther(c.name);
-      const moves = pinned
-        ? '<span class="move-spacer" aria-hidden="true"></span>'
-        : `<button type="button" class="small move" data-move-cat="${c.id}" data-dir="-1" aria-label="${esc(c.name)}を上へ" ${i === 0 ? 'disabled' : ''}>▲</button>
-           <button type="button" class="small move" data-move-cat="${c.id}" data-dir="1" aria-label="${esc(c.name)}を下へ" ${i === movable - 1 ? 'disabled' : ''}>▼</button>`;
-      return `<li><span class="cat-name">${esc(c.name)}<span class="count">${used ? used + '件' : ''}</span></span>
-        <span class="cat-actions">${moves}
-        <button type="button" class="small danger" data-del-cat="${c.id}" ${used ? 'disabled' : ''}>削除</button></span></li>`;
+      const pinned = isOther(c.name); // 「その他」は最後に固定なので動かさない
+      const handle = pinned
+        ? '<span class="drag-spacer" aria-hidden="true"></span>'
+        : `<button type="button" class="drag-handle" aria-label="${esc(c.name)}の並び順を変える（ドラッグ、または上下キー）">
+             <svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.6"/><circle cx="9" cy="4" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="16" r="1.6"/><circle cx="9" cy="16" r="1.6"/></svg></button>`;
+      return `<li data-cat-id="${c.id}" ${pinned ? 'data-pinned' : ''}>${handle}<span class="cat-name">${esc(c.name)}<span class="count">${used ? used + '件' : ''}</span></span>
+        <button type="button" class="small danger" data-del-cat="${c.id}" ${used ? 'disabled' : ''}>削除</button></li>`;
     }).join('');
   }
   $('#storage-info').textContent = `記録 ${data.transactions.length} 件`;
@@ -1015,25 +1012,104 @@ $('#cat-form').addEventListener('submit', (e) => {
   renderSettings();
 });
 
-// カテゴリの並べ替え（同じ種別の中で1つ上／下と入れ替える。「その他」は最後のまま）
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-move-cat]');
-  if (!b) return;
-  const c = catById(b.dataset.moveCat);
-  if (!c || isOther(c.name)) return;
-  const list = catsOf(c.type).filter((x) => !isOther(x.name));
-  const i = list.indexOf(c);
-  const j = i + Number(b.dataset.dir);
-  if (i < 0 || j < 0 || j >= list.length) return;
-  [list[i], list[j]] = [list[j], list[i]];
-  const others = data.categories.filter((x) => x.type === c.type && isOther(x.name));
-  data.categories = [...data.categories.filter((x) => x.type !== c.type), ...list, ...others];
+// ---- カテゴリの並べ替え ----
+// 左端のつまみをドラッグして入れ替える（上下キーでも1つずつ動かせる）。「その他」は最後のまま。
+function saveCatOrder(ul) {
+  const type = ul.id.replace('cat-list-', '');
+  const ids = [...ul.children].filter((li) => !li.hasAttribute('data-pinned')).map((li) => li.dataset.catId);
+  const before = catsOf(type).filter((c) => !isOther(c.name)).map((c) => c.id);
+  if (ids.join() === before.join()) return false;
+  const list = ids.map(catById).filter(Boolean);
+  const others = data.categories.filter((c) => c.type === type && isOther(c.name));
+  data.categories = [...data.categories.filter((c) => c.type !== type), ...list, ...others];
   saveData();
-  renderSettings();
   renderChips();
-  // 押したボタンにフォーカスを戻して、続けて押せるようにする
-  const again = $(`[data-move-cat="${c.id}"][data-dir="${b.dataset.dir}"]`);
-  if (again && !again.disabled) again.focus();
+  return true;
+}
+
+let catDrag = null;
+const pageY = (clientY) => clientY + window.scrollY;
+
+function catDragStep() {
+  const d = catDrag;
+  if (!d) return;
+  const { li, ul } = d;
+  let dy = pageY(d.clientY) - d.startY;
+  // 上の行の半分を超えたら入れ替え（下も同様。「その他」の下には行かせない）
+  for (;;) {
+    const prev = li.previousElementSibling;
+    const next = li.nextElementSibling;
+    if (prev && dy < -prev.offsetHeight / 2) {
+      ul.insertBefore(li, prev); d.startY -= prev.offsetHeight; dy += prev.offsetHeight;
+    } else if (next && !next.hasAttribute('data-pinned') && dy > next.offsetHeight / 2) {
+      ul.insertBefore(next, li); d.startY += next.offsetHeight; dy -= next.offsetHeight;
+    } else break;
+  }
+  // 一番上より上、「その他」（または一番下）より下へは動かさない
+  const next = li.nextElementSibling;
+  if (!li.previousElementSibling) dy = Math.max(dy, 0);
+  if (!next || next.hasAttribute('data-pinned')) dy = Math.min(dy, 0);
+  li.style.transform = `translateY(${dy}px)`;
+}
+
+// 画面の端まで持っていったら自動でスクロール
+function catDragScroll() {
+  const d = catDrag;
+  if (!d) return;
+  const tabbar = $('.tabbar').getBoundingClientRect().top;
+  const edge = 70;
+  let v = 0;
+  if (d.clientY < edge) v = -Math.ceil((edge - d.clientY) / 6);
+  else if (d.clientY > tabbar - edge) v = Math.ceil((d.clientY - (tabbar - edge)) / 6);
+  if (v) { window.scrollBy(0, v); catDragStep(); }
+  d.raf = requestAnimationFrame(catDragScroll);
+}
+
+document.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('.drag-handle');
+  if (!h || catDrag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault();
+  const li = h.closest('li');
+  h.setPointerCapture?.(e.pointerId);
+  catDrag = { li, ul: li.parentElement, pointerId: e.pointerId, startY: pageY(e.clientY), clientY: e.clientY };
+  li.classList.add('dragging');
+  li.parentElement.classList.add('sorting');
+  // 行を入れ替えたときにブラウザがスクロール位置を引き戻さないようにする（自動スクロールのため）
+  document.documentElement.style.overflowAnchor = 'none';
+  catDrag.raf = requestAnimationFrame(catDragScroll);
+});
+document.addEventListener('pointermove', (e) => {
+  if (!catDrag || e.pointerId !== catDrag.pointerId) return;
+  e.preventDefault();
+  catDrag.clientY = e.clientY;
+  catDragStep();
+});
+function endCatDrag(e) {
+  if (!catDrag || e.pointerId !== catDrag.pointerId) return;
+  const { li, ul, raf } = catDrag;
+  cancelAnimationFrame(raf);
+  catDrag = null;
+  li.style.transform = '';
+  li.classList.remove('dragging');
+  ul.classList.remove('sorting');
+  document.documentElement.style.overflowAnchor = '';
+  if (saveCatOrder(ul)) toast('並び順を変更しました');
+}
+document.addEventListener('pointerup', endCatDrag);
+document.addEventListener('pointercancel', endCatDrag);
+
+// キーボード（上下キー）でも並べ替えられるようにする
+document.addEventListener('keydown', (e) => {
+  const h = e.target.closest?.('.drag-handle');
+  if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const li = h.closest('li');
+  const ul = li.parentElement;
+  if (e.key === 'ArrowUp' && li.previousElementSibling) ul.insertBefore(li, li.previousElementSibling);
+  const next = li.nextElementSibling;
+  if (e.key === 'ArrowDown' && next && !next.hasAttribute('data-pinned')) ul.insertBefore(next, li);
+  h.focus();
+  saveCatOrder(ul);
 });
 
 document.addEventListener('click', (e) => {
